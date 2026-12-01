@@ -128,7 +128,7 @@ TAKT の実行には Node.js `>=22.22.0` と Git `>=2.38` が必要です。ゴ�
 
 次のプロバイダーには外部 CLI のインストールが必要です。
 
-- `opencode`: [OpenCode](https://opencode.ai/) CLI。SDK 用に `takt install opencode` も必要です。既定は v2 です。v1 を使う場合は明示的に選択します（[移行設定](./configuration.ja.md#opencode-v1v2-の選択)）。
+- `opencode`: [OpenCode v2](https://opencode.ai/) CLI。SDK 用に `takt install opencode` も必要です。
 - `claude-headless`: [Claude Code](https://claude.ai/code)
 - `claude-terminal`: [Claude Code](https://claude.ai/code) を対話型ターミナルセッションで動かします。[`tmux`](https://github.com/tmux/tmux) も必要です。
 - `copilot`: [GitHub Copilot CLI](https://docs.github.com/en/copilot/github-copilot-in-the-cli)
@@ -306,6 +306,8 @@ workflow ファイルの正式ディレクトリ名は `workflows/` です。
 | `takt workflow inspect` | workflow の設定と、その設定を読み込んだ場所を検査します |
 | `takt repertoire add` | GitHub から repertoire パッケージをインストールします |
 | `takt daemon stop` | バックグラウンドの daemon を停止します |
+| `takt daemon --resident` | TUI を閉じていても daemon を常駐させます |
+| `takt worker` | 別のマシンでゴールのタスクを実行します。[worker pool ガイド](./worker-pool.ja.md)を参照してください |
 | `takt caccia` | PR の CodeRabbit レビュースレッドに対応します |
 | `takt resume` | 最後に失敗・中止した直接実行の run を再開します |
 | `takt clear` | エージェントの会話セッションを消去します |
@@ -379,7 +381,9 @@ takt director --help
 
 会話は daemon に保存されるため、TUI を閉じても、開き直せば続けられます。別の担当リポジトリから起動しても同じ会話につながりますが、前の画面の発言や返事は再表示されません。director は実験的機能で、動作や保存するデータの形式は予告なく変わることがあります。人の発言やイベントの処理では provider を呼び出すため費用がかかります。時刻だけをきっかけにモデルを呼び出すことはありません。
 
-manager は担当するリポジトリまたは workspace のゴールを進め、タスクの投入、成果の取り込み、完成の申請を行います。director は全 manager のゴールと未回答の問い合わせを確認し、対応が必要な事項を人に知らせ、manager に連絡します。判断は人が行い、マージの明示指示も担当 manager に転送されます。マージを実行するのは担当 manager です。
+manager は担当するリポジトリまたは workspace のゴールを進め、タスクの投入、成果の取り込み、完成の申請を行います。director は manager のゴールと未回答の問い合わせを確認して人に知らせ、依頼から担当 manager を選びます。必要なら人が伝えた Git リポジトリの絶対パスに manager を用意し、人が1回確認する登録案を出します。任されたゴールの通常質問には答え、人の判断が必要な質問は直接人に届けます。マージの明示指示は担当 manager に転送し、マージは担当 manager が実行します。
+
+担当選択、登録、Slack のボタン、質問の宛先、昇格と戻し、manager の解除（fire）、Slack の制限は[director の使い方](./director.ja.md)を参照してください。
 
 `takt_tell_manager` で送った伝言は、manager が処理中でも保存されます。ツールは保存後すぐに操作 ID と宛先の manager を返し、manager の返事を待ちません。伝言は保存順に処理され、返事・失敗・中断の結果が同じ操作 ID とともに director の画面へ通知されます。manager 一覧を取得するときは、読み取れない project とその理由を表示し、ほかの manager の処理を続けます。
 
@@ -426,6 +430,8 @@ hooks や MCP サーバーなど、sandbox の外で動くプロセスは止ま�
 `provider_options.claude.permissions.import_user_read_deny: true` を指定すると、`~/.claude/settings.json` の `Read(` ルールも取り込みます。
 どちらのキーも既定では未指定で、`claude-terminal` は対象外です。
 詳しくは[Claude Code の Read 拒否ルール](./configuration.ja.md#claude-read-deny-rules)を参照してください。
+
+レポートを作る前にテストやビルドで確認するには、[コマンドの品質ゲート](./workflows.ja.md#workflow-スキーマ)を設定します。
 
 ### プロバイダー設定専用レイヤー（`runtime.yaml`）
 

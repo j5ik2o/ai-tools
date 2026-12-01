@@ -13,7 +13,7 @@ description: >
 
 nrslib/takt の新しいリリースタグに合わせて、takt-*スキル群を最新バージョンに追従させる。
 
-> **前提 takt バージョン**: v0.77.0
+> **前提 takt バージョン**: v0.78.0
 
 ## パス表記について
 
@@ -284,6 +284,17 @@ chore: update takt-* skills for takt v{バージョン}
 ## 過去の更新履歴
 
 今後の更新時に参照できるよう、主要な変更をここに記録する。
+
+### v0.77.0 → v0.78.0（2026-12-01）
+
+| スキル | 変更内容 |
+|--------|---------|
+| 全スキル | `前提 takt バージョン: v0.78.0` に更新。`v0.78.0` タグの reference snapshot を同期（`TAKT_SRC=/tmp/takt scripts/sync-takt-references.sh`）。ローカル修正（`docs/testing/e2e.md` の `observability.` プレフィックス）を再適用 |
+| j5ik2o-takt-task-builder | `references/task-schema.md` に remote worker pool 新フィールド（`worker_name`, `remote_assignment`, `remote_artifacts`, `assignment_generation`, `waiting_reason`）を追加。`deletion` 説明に `remote_ack` フィールドを追記（v0.78.0〜） |
+| j5ik2o-takt-workflow-builder | 設計判断ガイドの `quality_gates` 行に `type: command` gate の新フィールド（`run_at: before_report`, `covers`, `guidance`）を追記。v0.78.0 変更点セクション追加（`review-fix-simple` パラメータ化、`peer-review` 裁定ポリシー追加、command quality gate 新フィールド） |
+| j5ik2o-takt-facet-builder | Instruction ビルトインに `gather-sync-review` を追加。Policy ビルトインに `merge-sync-review` を追加。v0.78.0 変更点注記を追加 |
+| j5ik2o-takt-analyzer | バージョン表記の更新のみ |
+| j5ik2o-takt-optimizer | バージョン表記の更新のみ |
 
 ### v0.46.0 → v0.47.0（2026-06-18）
 

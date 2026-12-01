@@ -14,7 +14,7 @@ description: >
 
 TAKTワークフロー（ワークフローYAML）とその関連ファセットファイルを作成する。
 
-> **前提 takt バージョン**: v0.77.0
+> **前提 takt バージョン**: v0.78.0
 
 ## 参照資料
 
@@ -97,6 +97,11 @@ taktのコードベースとドキュメントは `references/takt/` にある�
 - **`capabilities` キーワード追加**: ワークフロー YAML で provider option を指定できるのは `capabilities`（プリセット名の参照のみ）だけになった。ビルトインプリセットは `readonly` / `edit` / `enable-skills`
 - **実行設定の削除**: `workflow_config.provider` / `model` / `provider_options`、step の `provider` / `model` / `provider_options`、`workflow_call.overrides` はロード時に拒否される。provider・model・effort 等は `runtime.yaml` に移す
 - **`uses: <name>` ステップフラグメント**: `steps/<name>.yaml` に置いた step 定義を名前で参照して再利用可能（v0.77.0〜）
+
+**v0.78.0 の主な変更点**:
+- **`review-fix-simple` のパラメータ化**: `review-fix-simple` サブワークフローに params が追加された。`gather_instructions`（instruction facet_ref[]、default: `[gather-review]`）、`review_policy_additions`（policy facet_ref[]、default: `[]`）、`adjudication_policy_additions`（policy facet_ref[]、default: `[]`）、`final_gate_policy`（policy facet_ref[]、default: `[coding, testing, review, architecture]`）。`merge-prepare` / `merge-review-fix-simple` から `review-fix-simple` を呼ぶ際に `args` で `merge-sync-review` ポリシーが注入されるようになった
+- **`peer-review` の裁定ポリシー追加**: `peer-review` サブワークフローに `adjudication_policy_additions` param が追加され、`review-adjudication` ステップに policy フィールドが設定可能になった
+- **command quality gate の新フィールド**: `type: command` の gate に `run_at: before_report`（報告前実行モード）、`covers: string[]`（このゲートが内部で実行するコマンドのリスト）、`guidance: string`（ゲート失敗時と作業開始時に AI へ渡す補足説明）が追加された
 
 **再利用判断**: ビルトインのファセットで足りる場合はカスタムファセットを作らない。
 
@@ -220,7 +225,7 @@ steps:
 | `required_permission_mode` | edit権限が必要な場合に `edit` を指定 |
 | `capabilities`（step / parallel サブステップ） | ステップ単位のツール許可。`readonly` / `edit` / `enable-skills` またはカスタムプリセット名。step の値はワークフロー既定を置き換える。`system` / `workflow_call` ステップでは指定不可 |
 | provider / model / effort / Kiro agent 等 | ワークフロー YAML には書けない（v0.77.0〜 拒否）。`runtime.yaml` に書く |
-| `quality_gates` | agent step の完了条件。文字列 gate と `type: command` gate を混在可能 |
+| `quality_gates` | agent step の完了条件。文字列 gate と `type: command` gate を混在可能。`type: command` gate では v0.78.0〜 `run_at: before_report`（報告前に実行）、`covers: string[]`（内部実行コマンドリスト）、`guidance: string`（失敗時・作業開始時に AI へ渡す補足説明）が使用可能 |
 | `tags` | step / parallel サブステップのタグ配列（例: `[plan]`, `[coding]`, `[review]`）。`provider_routing.tags` でタグ単位のプロバイダー/モデル指定に使用 |
 | `capabilities`（トップレベル） | 全ステップの既定ケーパビリティ（v0.77.0〜）。ワークフロー YAML で唯一の provider option 指定方法 |
 
