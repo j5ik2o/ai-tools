@@ -86,7 +86,10 @@ steps:
       - "レビュー前に実装を確認する" # AI への指示
       - type: command                # 機械的に実行される command gate
         name: quality-check
+        run_at: before_report        # 作業完了後、レポート生成前に実行
         command: "./.takt/quality-gates/check.sh"
+        covers: ["npm test -- fixtures.test.ts"]
+        guidance: "失敗した場合は生成したフィクスチャを確認する"
         cwd: "."
         timeout_ms: 300000
 ```
@@ -203,6 +206,12 @@ workflow 全体で nested 展開は64段、参照は512個までで、各 fragme
 
 `quality_gates` の文字列は従来どおり agent step の AI への完了条件としてプロンプトに含まれます。`type: command` の gate は agent step 完了後に worktree 内で実行され、終了コード `0` の場合のみ成功します。workflow YAML の command gate を使うには config 側で `workflow_command_gates.custom_scripts: true` を有効にする必要があります。失敗時は command のメタデータ、cwd、終了コードまたは timeout / output limit 情報、非公開 output log path が同じ agent step の差し戻し入力に含まれます。サニタイズ済み stdout / stderr はローカルの非公開ログだけに保存され、agent feedback には挿入されません。`system` と `workflow_call` step では `quality_gates` を指定できません。
 
+`run_at: before_report` を指定すると、作業フェーズ（Phase 1）の完了後、レポート生成と判定の前にコマンドを実行します。失敗時はレポートを生成せず、終了コードなどの診断情報と利用可能なログの参照を同じステップの次の作業に渡します。成功時は今回の実行記録を保存し、レポート生成の入力に含めます。並列ステップでは各サブステップに指定してください。並列の親ステップと arpeggio ステップでは指定できません。共通設定の `workflow_overrides.quality_gates` に置いた報告前ゲートは、並列の子などの対応するエージェントステップだけが継承します。
+
+Phase 1 では TAKT が担当する完了確認を AI に案内します。ゲートが直接実行するのは `command` です。`run_at: before_report` のゲートでは、ラッパーの内部などで同じ完了確認を行うコマンドを任意の `covers` に指定できます。各項目には空白以外の文字が必要です。AI は `command` または `covers` のコマンドと実行ディレクトリの両方が一致する完了確認を TAKT に任せます。プロンプトには `cwd` をワークツリーのルートからの相対パスで表示します。`cwd` を省略すると `.`（ルート）になります。ラッパーが別のディレクトリを検証する場合は、ゲートの `cwd` を起点に対象を特定できるコマンドを `covers` に指定します。たとえば、ルートから `packages/api` を検証するには `npm --prefix packages/api test` を指定します。AI はほかの必須の検証を実施します。`guidance` に書いたコマンドにはこの扱いを適用しません。作業中に必要な対象テストや失敗の再現は実行できます。
+
+任意の `guidance` は空白以外の文字を含む補足です。事前案内に含まれ、失敗時は該当ゲートの診断とともに渡されます。`covers` と `guidance` の波括弧は文字として扱います。同じゲートが重複した場合は一度だけ実行します。`covers` と `guidance` は項目ごとに、グローバル設定、プロジェクト設定、workflow YAML の順で最初に指定された値を使います。`covers` の一覧を結合することはなく、空の一覧を明示すると追加の対象コマンドはありません。
+
 ## 利用可能な変数
 
 | 変数 | 説明 |
@@ -282,7 +291,7 @@ rule は YAML 記述順で評価され、最初に成立した rule を採用し
 
 ### ルールフィールド: `command_gates`
 
-`command_gates` は、選択された rule で command quality gate を実行するか制御します。`required` は rule と transition の解決後、transition の適用前に step の command gate を実行し、成功した場合だけ transition を適用します。`skip` は command gate を実行せず、選択済みの transition を適用します。省略時は `required` です。
+`command_gates` は、`run_at` を省略したコマンド型ゲートを制御します。`required` は rule と transition の解決後にゲートを実行し、成功した場合だけ transition を適用します。`skip` はこの実行を省略します。省略時は `required` です。`run_at: before_report` のゲートは rule の選択前に実行されます。
 
 ## Step タイプ
 
@@ -367,7 +376,7 @@ TAKT は Normal / Parallel / Dynamic Parallel / Arpeggio / Team Leader / Workflo
 - 役目だけでは選び方が決まらない候補には、選ぶ基準を `selection_hint` に書けます。`selection_hint` は `pool` の候補だけに指定できる任意項目で、指定する場合は空でない文字列が必要です。selector は `description` と `selection_hint` の両方を見て選びます。`selection_hint` がない既存の YAML も、今までどおり `description` だけで選びます。ほかの step やサブ step に `selection_hint` を書くとロード時にエラーになります。
 - `fixed` または `pool` の項目で `uses` を宣言する場合、`rules` はその呼び出し箇所に定義します。参照先 fragment には定義できません。
 - `fixed` は必ず実行されます。selector は展開後の `pool` step 名だけを選べ、実行順は YAML の定義順です。
-- `replace`（既定）は新しい round で以前の pool 選択を置き換えます。`cumulative` は過去の round で選んだ候補を維持します。
+- `replace`（既定）は新しい round で以前の pool 選択を置き換えます。`cumulative` は過去の round で選んだ候補を維持します。`replace` でも未解決の報告前ゲートがある再試行では直前の選択を使い、該当する子がゲートを再実行します。
 - プロセスの resume は保存済みの選択を復元せず、現在の pool に対して selector を再実行します。
 - `all()` と `any()` は当該 round で実行する fixed と選択済み pool だけを集約します。固定位置に依存する aggregate 式は dynamic parallel では使えません。
 - 不正な selector 出力や pool 外の ID は fixed/pool agent の起動前に失敗します。全 pool を実行する fallback はありません。
@@ -1308,6 +1317,8 @@ fork の脅威検査は merge コマンドが本体 workflow の前に実行し�
 
 `takt merge` の既定である `merge-review-fix-simple` は、PR とベースブランチを同期します。競合のない同期ではフルレビューを呼ばずpushへ進み、AIで競合を解消した場合は初回・再同期とも `review-fix-simple` を実行します。情報収集後は1体の読み取り専用レビュアーが変更に応じたファセットで確認します。指摘は別ステップで裁定し、修正計画・修正・完了検証を経て再レビューします。レビュー経路では要件の最終確認まで行い、その後は共通経路で変更を push し、Caccia 効果が返す head の CI と GitHub のレビュー・マージ可能状態を確認してマージします。子 workflow の失敗ではマージせず、結果を PR にコメントします。CI失敗では後述の回復処理へ進みます。並列の専門レビューを使う場合は `merge-review-fix` を選べます。
 
+`merge-prepare` と `merge-review-fix-simple` の同期後レビューはPRの累積差分全体とベースブランチの追加変更を確認します。修正するのは衝突解消の誤りと、両側の変更の組み合わせで生じた不具合だけです。非競合ファイルの不具合も対象に含みます。同期と無関係な既存問題は理由を記録して持ち越し、修正計画・修正・最終確認での差し戻しにはつなげません。競合のない同期でのレビュー省略と通常開発のレビュー・裁定基準は維持します。
+
 ### CI成功済みPRのレビュー
 
 `merge-review-ci` は明示指定時だけ動くworkflowです。先頭のsystem stepで既存 `pr_status` を読み、`ci.finished` と `ci.passed` が両方真の場合だけ `workflow_call` で既存 `merge-review` を呼びます。成功の定義は既存処理と同じで、`SUCCESS`・`NEUTRAL`・`SKIPPED` を含みます。未完了・失敗・チェック未作成なら、レビュー・Caccia・評価コメントを実行せず `COMPLETE` になります。事前判定では待機・再試行せず、新しい設定項目やCLIオプションも追加しません。
@@ -1335,9 +1346,11 @@ caccia:
 
 `comment_pr`には任意の`body_format: plain_text`を指定できます。補間済みの本文全体をコードブロックで囲み、区切りのバッククォートは本文中の最長の連続列より長くします。CI回復の停止・push失敗コメントでこの形式を使い、チェック名・job名・調査要点・エラーを文字として表示します。未指定の場合は従来どおりMarkdown本文を渡します。
 
-回復用の`pr_ci_failure`は`source: current_pr`とHEADの完全なstate参照`head_sha`を受け取ります。`number`、`headSha`、`complete`、run・attempt・jobとログ本文を含む失敗`checks`、取得不能理由`unavailable`、`fixRounds`、`rerunCount`、コメント用の文字列`details`を返します。`rerun_ci` effectは`pr`と失敗証拠の完全参照`failure`を受け取り、証拠が揃っていて調査が外部要因と判断した場合だけ失敗runを重複なく1回再実行します。結果の`rerun`にはPR・HEAD・再実行前のattemptを保持します。その完全参照を`pr_status.rerun_from`へ渡すと新attemptを待機します。再実行stepの実行前はこの任意参照が通常のpollingを保持します。回数は同じworkflow実行が所有します。
+回復用の`pr_ci_failure`は`source: current_pr`とHEADの完全なstate参照`head_sha`を受け取ります。`number`、`headSha`、`complete`、run・attempt・jobとログ本文を含む失敗`checks`、取得不能理由`unavailable`、`fixRounds`、`rerunCount`、コメント用の文字列`details`を返します。commit statusや外部サービスのcheckなど、Actionsのログがない失敗は`external`に並べます。これらは失敗のまま扱いますが、ほかのcheckの証拠を不完全にはしません。`complete`が`false`になるのは、あるはずの証拠が`unavailable`に入った場合と、判断できるActionsのcheckが1つもない場合です。`rerun_ci` effectは`pr`と失敗証拠の完全参照`failure`を受け取り、証拠が揃っていて調査が外部要因と判断した場合だけ失敗runを重複なく1回再実行します。結果の`rerun`にはPR・HEAD・再実行前のattemptを保持します。その完全参照を`pr_status.rerun_from`へ渡すと新attemptを待機します。再実行stepの実行前はこの任意参照が通常のpollingを保持します。回数は同じworkflow実行が所有します。
 
 ### Caccia システム効果
+
+GitHub では開始時の head を照合してから、`coderabbitai` が開始した未解決スレッドを確認します。対象スレッドがなければレビューを待たず、`skipReason: no_review_threads` の `skipped` を返します。マージ用 workflow は `wait_ci` へ進み、返された head の CI 完了を待ちます。対象スレッドがある場合は既存の指摘対応を実行します。単独の `takt caccia` と PR 公開後の自動 Caccia は初回レビューを待ちます。
 
 この効果は `takt merge` または `enqueue_task mode: from_pr` のタスクが持つ、対象 PR と一致した隔離クローンの実行文脈を必要とします。`pr` は正の整数または完全なテンプレート参照です。通常文字列に埋め込んだ参照は受理しません。既存の `caccia.enabled`、`wait_timeout_ms`、`max_iterations`、`workflow` を読みます。無効・未設定なら CodeRabbit のレビューを待たずにスキップします。単独の `takt caccia <PR>` は `enabled` に関係なく利用できます。
 
@@ -1358,7 +1371,7 @@ GitHub での実行前には PR head と開始時のクローン HEAD を照合�
         next: wait_ci
 ```
 
-正常結果は `success: true`、`failed: false` と `outcome`（`success` / `skipped` / `limit`）、`headSha`、`unresolvedCount`、`skipReason`、`reason` を含みます。該当しない理由は `null` です。条件では `effect.<step>.caccia.*`、テンプレートでは `{effect:<step>.caccia.<field>}` から参照します。`skipReason` は `config_disabled`、`github_unavailable`、`initial_review_unavailable`、`review_rate_limited`、`review_skipped` です。失敗は `success: false`、`failed: true`、`error` を返し、head は保証しません。正常結果のフィールドを読む前に失敗を判定してください。
+正常結果は `success: true`、`failed: false` と `outcome`（`success` / `skipped` / `limit`）、`headSha`、`unresolvedCount`、`skipReason`、`reason` を含みます。該当しない理由は `null` です。条件では `effect.<step>.caccia.*`、テンプレートでは `{effect:<step>.caccia.<field>}` から参照します。`skipReason` は `config_disabled`、`github_unavailable`、`no_review_threads`、`initial_review_unavailable`、`review_rate_limited`、`review_skipped` です。失敗は `success: false`、`failed: true`、`error` を返し、head は保証しません。正常結果のフィールドを読む前に失敗を判定してください。
 
 修正の push 後は SHA を照合して同じクローンを fast-forward します。CI 待ちは PR status の head と `effect.caccia.caccia.headSha` を照合し、マージは現在のクローン HEAD を expected SHA として使います。過去の push 効果の結果は履歴として保持します。
 
