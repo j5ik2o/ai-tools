@@ -49,8 +49,13 @@
 | `goal_work_key` | string | - | - | ゴール作業キー（ゴールタスク用） |
 | `runtime_assignment` | string | - | - | ランタイム割り当て指定 |
 | `execution_id` | string | - | - | 実行ID（自動設定） |
+| `worker_name` | string | - | - | 割り当てリモートワーカー名（自動設定） |
+| `remote_assignment` | object | - | - | リモートワーカー割り当て情報（自動設定） |
+| `remote_artifacts` | object | - | - | リモートワーカー成果物情報（自動設定） |
+| `assignment_generation` | int | - | - | 割り当て世代番号（自動設定） |
+| `waiting_reason` | string | - | - | 待機理由（自動設定） |
 | `stop_request` | object | - | - | 停止リクエスト情報（自動設定） |
-| `deletion` | object | - | - | 削除ロック情報（自動設定） |
+| `deletion` | object | - | - | 削除ロック情報（自動設定）。`remote_ack: boolean`（任意）を含む |
 | `auto_requeue_count` | int | - | - | 自動再キュー回数（自動設定） |
 | `caccia_execution_source` | enum | - | - | Caccia実行ソース: `from_pr`（`source: pr_review` 時のみ有効） |
 | `caccia_pushed_head` | object | - | - | Caccia のプッシュ済みHEAD情報（自動設定） |

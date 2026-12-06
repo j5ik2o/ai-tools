@@ -1,0 +1,115 @@
+# director 使用指南
+
+[English](./director.md) | [日本語](./director.ja.md) | [简体中文](./director.zh-CN.md)
+
+director 将请求交给负责的 manager，检查目标进展，并回答约定范围内的问题。manager 推进其负责仓库中的工作。每个请求只交给一个 manager。
+
+## 开始对话
+
+在交互终端中运行：
+
+```bash
+takt director
+```
+
+需要时会启动 daemon，由 daemon 持有对话。关闭并重新打开 TUI 后会继续同一个对话，从另一个负责的仓库启动也一样。之前的发言和回复不会重新显示。
+
+人工对话和事件处理都会产生 provider 费用。
+
+## 粘贴图片进行讨论
+
+对话输入框中的剪贴板图片 `Ctrl+V` 粘贴仅支持 macOS。在支持的终端中也可以直接粘贴图片。正文会包含 `[Image #1]` 等引用。按 `Enter` 发送正文和图片；如果图片仍在准备中，会等待准备完成。与 director 讨论面向人的询问时也可使用图片。
+
+图片默认保存在 `~/.takt/director` 下。关闭 TUI 后会回收未发送的图片。已发送的图片在未处理消息、中断消息或持续会话仍引用它时保留。执行 `/clear` 等操作后，没有引用的图片可由 daemon 清理。中断的消息在下一轮继续时使用相同图片。
+
+支持原生图片输入的 Claude provider 直接接收图片，其他 provider 在 prompt 中接收图片路径。目前 OpenCode director 只能使用专用 MCP 工具，因此即使收到路径也无法读取图片文件。图片支持不会增加文件、写入或 shell 权限。
+
+是否将图片交给 manager 由 director 的 AI 判断。它可以在 `takt_tell_manager` 的可选字段 `imageAttachmentIds` 中指定对话图片信息里的 ID。只能指定当前 Director 对话已经收到的图片，不能使用未发送的草稿或其他对话的图片。只要有一个 ID 未知、图片已清理或无法使用，整条消息就会被拒绝。省略该字段时只发送文本，不会自动附加已有图片。
+
+选中的图片会复制到目标 manager 的图片存储，并在 `director_message` 轮次交给 manager 的 AI。现有 manager 图片保持不变。Director 原图清理后，副本仍可使用；未处理消息引用的副本不会被提前清理。引用结束后，副本进入 manager 现有的 release / cleanup 流程。Slack 图片输入仍不支持。
+
+## 选择负责的 manager
+
+可以直接说“给博客添加文章列表页”。director 根据 `takt_list_managers` 的列表和请求内容选择 manager，无需先由人指定 manager ID。如果有多个候选等原因导致无法确定，会列出候选和需要确认的事项，不会创建目标。
+
+如果仓库还没有 manager，请提供 Git 仓库的绝对路径，例如“在 /work/new-app 中做这项工作”。director 使用 `takt_add_manager` 准备 manager，返回其 ID；即使没有目标，该 manager 也会出现在列表中。相对路径、不存在的位置和非 Git 仓库目录会被拒绝。director 不会搜索其他仓库代替它。
+
+要让一个 manager 负责多个仓库，请明确提供所有绝对路径，例如“把 /work/frontend 和 /work/backend 交给一个 manager”。director 使用 `takt_add_manager` 的 `repositoryDirectories: ["/work/frontend", "/work/backend"]` 创建一个 workspace manager，列表的 `assignment` 中会显示全部仓库。单个路径使用 `repositoryDirectory`。如果仓库已有负责的 manager，director 会继续使用该 manager 的 ID 和对话。两个输入字段只能提供其中一个。如果组合中的仓库已有正在负责的独立 manager，创建 workspace 的请求会被拒绝。
+
+只要包含相对路径、不存在的位置、非 Git 目录或重复路径，整个请求就会被拒绝，并返回相关路径和原因。指向同一 Git 根目录的不同写法也算重复。不会只创建有效部分，也不会自动搜索父目录下的仓库。同一组仓库即使顺序相反，也返回已保存的 ID。与现有 workspace 仅部分重叠的组合会被拒绝，不会自动扩展负责范围。
+
+查询 workspace 的目标列表、目标详情、问题列表或问题详情时，请说明目标仓库。director 使用 `managerId` 和该仓库的绝对路径 `cwd` 读取记录。针对仓库的消息（包括合并指示）也通过 `takt_tell_manager` 的 `cwd` 区分，不会混淆不同仓库中相同的 `goalId` 或 `questionId`。负责范围外的 `cwd` 会被拒绝。不指定目标仓库的一般消息可以省略它。
+
+一次准备 manager 的请求最多可指定128个仓库。包括现有分配在内，daemon 的路由目标总数也不能超过128个不同仓库，已有路由中的同一仓库不会重复计数。超过任一上限的请求会在保存前被拒绝并返回原因，workspace、对话、项目注册和 manager 恢复状态均保持不变。
+
+`takt_add_manager` 等名称是 director 使用的工具。用户通过对话提出请求即可。
+
+## 确认方案并交给 manager
+
+确定负责人和工作内容后，director 会提示如何创建注册方案。在 TUI 对话中单独输入 `/make-goal`，或在 Slack 对话线程中将 `make-goal` 作为一条独立消息发送。注册方案包含 manager、仓库、目的、范围外事项、验收条件、Gherkin 和约束。如需更改，请先在对话中讨论，确定修改内容后重复上述操作并检查修改后的方案。
+
+在 TUI 中清空输入框，用 `↑↓` 选择“Register goal”，然后按 `Enter`。默认选项是“Dismiss proposal”。选择该项或按 `Esc` 可撤回方案。讨论其他请求时，待确认的方案会保留。`/clear` 会重置会话并保留方案。日语界面中的这两个选项分别是“登録する”和“登録案を取り下げる”。当前界面不提供中文按钮名。
+
+点击注册按钮后，约定的原方案会被持久化并交给选定的 manager。交接完成与注册完成是两回事。manager 判断一个仓库即可完成时注册单个目标；需要修改多个仓库时注册 Epic 和各仓库的子目标。无需在 manager 中再次批准同一方案。
+
+目的、验收条件、Gherkin、约束和范围外事项保持约定的内容。Epic 的创建历史保留原方案，所有验收条件都分配给子目标。如需更改约定，manager 使用 `decision: { kind: 'return', reason }` 调用 `takt_register_director_goal`，不创建面向人的询问、目标或 Epic，而是将已批准的原方案和无法注册的理由返回给 Director。Director 的 AI 读取保存的原方案和理由，在 Director 对话中与人讨论修改。返回即结束此次交接，回答或重启后都不会恢复原方案的注册。人再次点击注册按钮批准修改后的方案时，会开始新的交接。目标保留 `creationOrigin: director`、初始 `questionRoute: director` 和已确认的方案版本。AI 发言和普通转达消息不构成批准。
+
+注册方式及创建的目标和 Epic ID 会保存在记录中并通知人。交接或注册失败时，原方案和已创建的部分结果仍会保留，并通知人。不会自动重试；daemon 或 manager 重启后，也不会从同一方案重复创建目标或 Epic。
+
+## 通过 Slack 确认
+
+在全局 `~/.takt/config.yaml` 中配置 director 的 Slack 连接：
+
+```yaml
+director:
+  slack:
+    channel_id: C0DIR
+    allowed_user_ids: [U0AAA]
+```
+
+使用与 manager 相同的 Slack App，并将机器人邀请到 director 频道。在启动 daemon 的 shell 中设置 `TAKT_SLACK_APP_TOKEN` 和 `TAKT_SLACK_BOT_TOKEN`，不要把令牌写进配置文件。修改 Slack 配置后重新启动 daemon。详细步骤参阅[配置指南](./configuration.zh-CN.md#通过-slack-与-director-对话)。
+
+注册方案也会显示在配置的频道中。点击“Register goal”将方案交给 manager，或点击“Dismiss proposal”撤回方案。日语显示分别为“登録する”和“登録案を取り下げる”。请确认当前方案，不要使用更改前的旧版本。
+
+`director.slack.allowed_user_ids` 适用于发言、director 的注册按钮和询问按钮。不在列表中的人点击注册按钮也不会注册目标。配置 Slack 时此项必填，空数组表示不接受任何人的发言或操作。manager 的询问操作使用独立的 `manager.slack.allowed_user_ids`。
+
+对获准用户的回复发送到原消息列，新通知按轮次汇总。接受操作与处理完成是两回事，请确认注册结果。未配置 `director.slack` 时，director 不通过 Slack 收发消息。
+
+## 谁来回答问题
+
+通过 director 创建的目标，其普通问题（`routine`）会交给 director，例如在约定范围内选择实现方法。直接在 manager 中开始的目标，问题最初交给人。
+
+即使目标的问题接收方是 director，以下类型也始终交给人：
+
+| 类型 | 需要人工处理的内容 |
+|------|--------------------|
+| `permission` | 授予权限 |
+| `irreversible` | 不可逆操作 |
+| `agreement` | 更改约定 |
+| `humanTask` | 只有人能完成的工作 |
+| `humanFact` | 只有人知道的事实 |
+| `unsure` | director 无法确定如何回答的问题 |
+
+director 拿不准时，会通过 `takt_escalate_goal_question` 将该问题以 `unsure` 类型交给人，不改变整个目标的问题接收方。发给人的问题直接出现在 director TUI 和已配置的 Slack 中。在 TUI 中按 `Ctrl+R` 选择问题并回答；在 Slack 中使用问题的选项按钮或消息列回答。director 不代替人回答发给人的问题。
+
+回答者以 `human` 或 `director` 记录在 `answeredBy` 中，与表示回答途径的 `source`（如 `tui`、`slack`、`mcp`）分开。可以要求“显示这个目标的问题和回答”，director 会用 `takt_list_goal_questions` 和 `takt_get_goal_question` 读取包括人工回答在内的历史。
+
+## 交给 director 或交回人
+
+对于在 manager 中开始的目标，可以对 director 说“这个目标交给你”，让它处理普通问题，这称为提升。说“这个目标我自己处理”则将问题交回人。请说明仓库和目标，以便确定对象。
+
+director 只有收到当前人的指示，才会通过 `takt_set_goal_question_route` 更改问题接收方，不会因自己的判断或监测事件自行切换。未回答的问题也会重新分配，但上述六种类型在提升后仍交给人。创建来源 `creationOrigin` 和过去的回答保持不变，`questionRoute` 记录当前的问题接收方。
+
+## 移除 manager（fire）
+
+明确提出“移除博客的 manager”等请求后，director 会确认对象并使用 `takt_fire_manager`。只要负责范围内还有既未完成也未中止的目标，就会拒绝、说明原因，并将 manager 保留在列表中。暂停和等待合并的目标也属于未完成。
+
+成功后，manager 不再出现在 director 列表中，仓库、目标记录、分支和对话都会保留。要恢复，请再次提供同一仓库的绝对路径并要求在那里工作；通过 `takt_add_manager` 重新准备后就会回到列表。没有自动隐藏长期未使用 manager 的机制，也没有专用的恢复操作。
+
+恢复 workspace manager 时，请提供同一组仓库。即使顺序改变，也会以相同的已保存 ID 返回列表，负责范围和对话保持不变。
+
+## 不支持的功能
+
+daemon 停止或 PC 休眠期间漏收的 Slack 发言，不会从频道历史中重新读取。Slack 配置引导命令（如 `takt director slack init`）和随附的 director Slack App Manifest 也不在本次范围内。请按配置指南创建 Slack App。
+
+director 不检查仓库内容或 run 内部信息，也不修改各仓库的 `main_merge` 等配置。工作细节由 manager 检查。只有人明确指示合并时，director 才向负责的 manager 转达请求，自己不执行合并。消息已接受不代表合并成功。有关处理方式和限制，参阅 [director CLI 说明](./cli-reference.zh-CN.md#与-manager-的分工和人工决定)。
