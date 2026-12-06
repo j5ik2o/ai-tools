@@ -1,6 +1,6 @@
 # Managing goals with manager
 
-`takt manager` is an experimental TUI for discussing goals and coordinating work. Manager and task execution incur provider costs.
+`takt manager` is a TUI for discussing goals and coordinating work. Manager and task execution incur provider costs.
 
 ## Manager patrols
 
@@ -31,9 +31,9 @@ Start `takt manager` in an interactive terminal and describe the objective, scop
 
 Even when a proposal is already displayed, `/make-goal` only regenerates it from the current conversation; it does not register the goal. Registration requires selecting **Register goal** and pressing `Enter`. If there is insufficient material, manager explains this and you can continue the conversation. Ordinary consultation does not automatically generate a proposal. Once agreement is reached, manager suggests `/make-goal`; in both TUI and Slack, only explicit execution creates a proposal awaiting approval.
 
-The bottom status line shows the assignment name, counts of ongoing goals (active and paused), human merge waits and unanswered inquiries. Goals with pending or running finishing work, or whose last finishing task failed, count as ongoing. Long assignment headings are truncated in the middle to preserve the counts; narrow terminals show the assignment and counts on two lines. The experimental notice appears once in yellow at the start of the transcript each time the TUI opens. It does not list completed or aborted goals or inquiry bodies. Typing `/` in the input box offers `/make-goal`, `/verify` and `/clear` as completion candidates; use `↑↓` to choose one and `Tab` to accept it. `/clear` starts the conversation over: manager's AI begins a new session and earlier messages are no longer shown, while goals, proposals and saved records stay as they are. Input starting with `/` other than `/make-goal`, `/verify` and `/clear` is sent to manager as a regular message.
+The bottom status line shows the assignment name, counts of ongoing goals (active and paused), human merge waits and unanswered inquiries. Goals with pending or running finishing work, or whose last finishing task failed, count as ongoing. Long assignment headings are truncated in the middle to preserve the counts; narrow terminals show the assignment and counts on two lines. The status line does not list completed or aborted goals or inquiry bodies. Typing `/` in the input box offers `/make-goal`, `/verify` and `/clear` as completion candidates; use `↑↓` to choose one and `Tab` to accept it. `/clear` starts the conversation over: manager's AI begins a new session and earlier messages are no longer shown, while goals, proposals and saved records stay as they are. Input starting with `/` other than `/make-goal`, `/verify` and `/clear` is sent to manager as a regular message.
 
-Below the input box, key hints are followed by the status line (example below). The `/make-goal`, `/verify` and `/clear` explanations appear in slash completion rather than as permanent hints. The full experimental notice appears once at startup.
+Below the input box, key hints are followed by the status line (example below). The `/make-goal`, `/verify` and `/clear` explanations appear in slash completion rather than as permanent hints.
 
 ```text
 Enter Send  Shift+Enter Newline  Esc Interrupt  ^R Inquiries  ^G Goals  ^T Epics  ^C Exit
@@ -60,8 +60,8 @@ Set `manager.workflows` in global `~/.takt/config.yaml` or project `.takt/config
 ```yaml
 manager:
   workflows:
-    - default: Regular features and bug fixes, covering planning through review.
-    - simple: Small changes in one or two files, using a lightweight workflow.
+    - default: Development across responsibilities or user flows that needs multiple review perspectives or adjudication.
+    - simple: Features and fixes with bounded impact that focused tests and one reviewer can cover.
     - takt-default
 ```
 
@@ -202,7 +202,7 @@ takt director --help
 
 `takt director` opens a conversation TUI. The daemon owns and runs the conversation; closing and reopening the TUI reconnects to the same conversation. Starting from any assigned repository connects to that same daemon-wide conversation. Previous messages and replies are not redisplayed when you reopen it; conversation history is managed by the provider's session.
 
-Director is experimental. Its behavior and saved data formats may change without notice. Human and event turns incur provider costs; a clock alone does not trigger a model call.
+Human and event turns incur provider costs; a clock alone does not trigger a model call.
 
 ### Responsibilities and human decisions
 
@@ -210,11 +210,13 @@ Manager advances goals within its assigned repository or workspace: it submits t
 
 `takt_tell_manager` sends director_message to the dispatcher even during a manager turn and returns an operation ID and manager after durable admission. Director messages enter the other-event queue, behind waiting human input. They use the same manager conversation; replies, failures, and interruptions arrive later with the same operation ID.
 
-Replies, failures, and interruptions are saved with the same operation ID and shown later in the director TUI. If saving the message fails, the tool returns a failure without accepting it. An accepted message remains saved after a lost connection, and director does not automatically resend it.
+Replies, failures, and interruptions are delivered to director as durable events with the same operation ID and manager ID. Director reads the saved result and decides which outcomes or decisions to notify the human about. If a human asks first, director can already read the saved result. After pressing Esc to interrupt the director turn that reads a result, the human can ask for it again using the same operation ID. If saving the message fails, the tool returns a failure without accepting it. An accepted message remains saved after a lost connection, and director does not automatically resend it.
 
 After a daemon restart, messages that have not started run even without a client connection. Director messages interrupted by daemon shutdown, or found still `running` at startup, are redelivered in their original acceptance order. Explicitly interrupted messages are not redelivered.
 
-Director cannot run shell commands, write files, or change settings. It does not inspect task internals such as run phases, adjudications, or logs; each manager inspects its own tasks. Merge decisions, specification decisions, and irreversible operations such as deletion remain with the human. Director does not answer inquiries on the human's behalf.
+Director cannot run shell commands, write files, or change settings. It does not inspect task internals such as run phases, adjudications, or logs; each manager inspects its own tasks. Director answers ordinary questions within the agreed scope for delegated goals. Permission grants, irreversible operations, changes to the agreement, human-only work, facts only a person knows, and questions director is unsure about go to the human. Director does not answer those questions on the human's behalf. Merge decisions also remain with the human.
+
+See [Using director](./director.md) for manager selection and preparation, one-confirmation registration, Slack buttons, question and answer history, promotion and return, fire, and Slack limitations.
 
 Only when the human explicitly says, for example, “merge goal G,” does director ask G's manager to merge its PR using `takt merge`. Before forwarding, director uniquely identifies the repository, goal, and manager, checks that the current goal is `awaiting_merge`, and reads the saved PR number and URL. If the target is ambiguous, the state differs, the PR is missing, or reading fails, it reports the reason without forwarding. Director never performs the merge itself. The manager executes it through `takt_merge_goal_pr`, which invokes `takt merge`. Forwarding or accepting the request alone does not mean the merge succeeded; director reports success or failure from the later result with the same operation ID. At execution time, existing checks prevent merging if the goal is paused, aborted, no longer `awaiting_merge`, or has a different saved PR number.
 
@@ -314,6 +316,10 @@ Completion pushes the reviewed SHA to `origin` and creates or reuses a PR from t
 `takt_merge_goal_pr` requires `cwd`, `goalId`, `prNumber` and `until`. It enqueues a pending task with `merge_task: true` and `goal_id` in `tasks.yaml` and immediately returns its name. `prepare` selects `merge.prepare_workflow`, defaulting to `merge-prepare`; `merge` selects `merge.workflow`, defaulting to `merge-review-fix-simple`. Pending or running work for the same target is rejected.
 
 The daemon executes the selected workflow like other goal tasks. The default `merge-prepare` and `merge-review-fix-simple` workflows incorporate the target branch, push, run Caccia and wait for CI. When AI resolves conflicts, they review and fix before pushing on both initial synchronization and resynchronization. Custom workflows follow their own step definitions, including whether they perform these operations. Conflicting PRs use this same path instead of ordinary conflict-fix tasks. PR merge tasks push directly to the PR branch and must not be integrated with `takt_merge_goal_task`. `takt_list_tasks` shows `mergeTask` and completion results. Completion events include `mergeOutcome` (`prepared`, `merged` or `unresolved`) and `branchSynchronization`. When merged, manager completes the goal with `takt_check_goal_completion`.
+
+If a goal PR was prepared by the built-in workflow, a later merge task using the default `merge-review-fix-simple` workflow reuses the preparation for the same PR head. It waits for the latest CI on that head and checks for new CodeRabbit findings when Caccia is enabled. It synchronizes again if GitHub detects a conflict or requires a base update. A different PR head goes through the usual preparation.
+
+After synchronization, `merge-prepare` and `merge-review-fix-simple` review the entire cumulative PR diff and incoming base-branch changes. They fix only incorrect conflict resolution and defects caused by combining the two sides, including defects in non-conflicted files. Pre-existing issues unrelated to synchronization are recorded with reasons and carried forward without triggering fix planning, implementation, or rejection at the final check. Clean synchronization still skips the full review, and normal development review and adjudication criteria remain unchanged.
 
 After push, the original repository fast-forwards its goal branch if it is an ancestor of origin. Divergent histories are preserved and reported as failure in task results and events. Checked-out working copies are preserved and synchronization stops with a report. The same checks run before task integration and completion publication. If synchronization changes the tip, verify acceptance criteria at that new SHA before submitting completion again.
 

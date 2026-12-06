@@ -13,7 +13,7 @@ description: >
 
 nrslib/takt の新しいリリースタグに合わせて、takt-*スキル群を最新バージョンに追従させる。
 
-> **前提 takt バージョン**: v0.77.0
+> **前提 takt バージョン**: v0.79.0
 
 ## パス表記について
 
@@ -284,6 +284,17 @@ chore: update takt-* skills for takt v{バージョン}
 ## 過去の更新履歴
 
 今後の更新時に参照できるよう、主要な変更をここに記録する。
+
+### v0.77.0 → v0.79.0（2026-12-06）
+
+| スキル | 変更内容 |
+|--------|---------|
+| 全スキル | `前提 takt バージョン: v0.79.0` に更新。`v0.79.0` タグの reference snapshot を同期 |
+| j5ik2o-takt-task-builder | TaskRecord に remote worker フィールド追加: `worker_name`（割り当てワーカー名）、`remote_assignment`（割り当て情報）、`remote_artifacts`（成果物情報）、`assignment_generation`（割り当て世代番号）、`waiting_reason`（待機理由）。`deletion` オブジェクトに `remote_ack: boolean`（任意）を追加 |
+| j5ik2o-takt-workflow-builder | Quality gate `type: command` に新フィールド追加: `run_at: before_report`（報告前実行）、`covers`（内部実行コマンド列）、`guidance`（AI への補足）。ビルトインワークフロー (`development-core`, `simple`, `peer-review` 等) の `loop_monitors` 強化（子 workflow_call 間の外側往復検出）。`peer-review.yaml` に `adjudication_policy_additions` パラメータ追加 |
+| j5ik2o-takt-facet-builder | Instruction に `gather-sync-review`（同期マージ後レビュー収集）を追加。Policy に `merge-sync-review`（同期後レビュー修正範囲定義）を追加 |
+| j5ik2o-takt-analyzer | `command quality gate` チェック項目に `run_at: before_report`・`covers`・`guidance` フィールドの説明を追記 |
+| j5ik2o-takt-optimizer | バージョン表記の更新のみ（内部ログ改善は実装詳細であり最適化パラメータ変更なし） |
 
 ### v0.46.0 → v0.47.0（2026-06-18）
 
