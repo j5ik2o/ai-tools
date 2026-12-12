@@ -14,7 +14,7 @@ description: >
 
 TAKTワークフロー（ワークフローYAML）とその関連ファセットファイルを作成する。
 
-> **前提 takt バージョン**: v0.77.0
+> **前提 takt バージョン**: v0.80.0
 
 ## 参照資料
 
@@ -89,6 +89,13 @@ taktのコードベースとドキュメントは `references/takt/` にある�
 | `terraform.yaml` | インフラストラクチャ | Terraform |
 | `research.yaml` / `deep-research.yaml` | 調査・研究 | リサーチ |
 | `magi.yaml` / `compound-eye.yaml` | 特殊構成 | 多視点分析 |
+
+**v0.80.0 の主な変更点**:
+- **`machine_checks` 追加**: step に `machine_checks:` で外部定義の機械検査を組み込める（agent step / Team Leader / parallel agent サブステップのみ。`system` / `workflow_call` は不可）。ビルトイン: `ai-antipattern/redundant-optional-call`（既定 advisory）
+- **`quality_gates.type: command` 新フィールド**: `run_at: before_report`（作業後・報告前に実行）、`covers`（内包コマンド列挙で AI の重複確認を省略）、`guidance`（失敗時ヒント）。新規には `machine_checks` を推奨
+- **`development-core.yaml` loop_monitors 追加**: `plan → write_tests` ループと `replan → implement/peer-review` ループの監視ルールを追加
+- **`machine_checks` のマージ順序**: global 共通 → global step → project 共通 → project step → fragment → workflow step の additive マージ（同一 ID はエラー）
+- **`machine_checks_edit_only`**: 共通一覧を `edit: true` step に限定する config オプション
 
 **v0.77.0 の主な変更点**:
 - **削除**: `default-draft`, `default-high`, `default-mini`, `default-peer-review`, `draft`, `peer-review-with-fc`, `review-default`, `review-fix-default`, `takt-default-refresh-all`, `takt-default-refresh-fast`, `takt-default-with-fc`
@@ -220,7 +227,8 @@ steps:
 | `required_permission_mode` | edit権限が必要な場合に `edit` を指定 |
 | `capabilities`（step / parallel サブステップ） | ステップ単位のツール許可。`readonly` / `edit` / `enable-skills` またはカスタムプリセット名。step の値はワークフロー既定を置き換える。`system` / `workflow_call` ステップでは指定不可 |
 | provider / model / effort / Kiro agent 等 | ワークフロー YAML には書けない（v0.77.0〜 拒否）。`runtime.yaml` に書く |
-| `quality_gates` | agent step の完了条件。文字列 gate と `type: command` gate を混在可能 |
+| `quality_gates` | agent step の完了条件。文字列 gate（AI指示）と `type: command` gate（legacy 機械実行）を混在可能。`type: command` には `run_at: before_report`（報告前実行）、`covers`（内包コマンド列挙）、`guidance`（失敗時ヒント）が追加された（v0.80.0〜） |
+| `machine_checks` | 外部定義の機械検査（v0.80.0〜）。通常 agent step / Team Leader / parallel agent サブステップで指定可。`uses`（検査ID）、`enforcement`（`required` / `advisory`）、`max_attempts`、`on_exhausted`（`abort` / `continue`）を指定する。検査定義は `builtins/checks/`・`~/.takt/checks/`・`.takt/checks/` から解決。新規には `quality_gates.type: command` より `machine_checks` を推奨 |
 | `tags` | step / parallel サブステップのタグ配列（例: `[plan]`, `[coding]`, `[review]`）。`provider_routing.tags` でタグ単位のプロバイダー/モデル指定に使用 |
 | `capabilities`（トップレベル） | 全ステップの既定ケーパビリティ（v0.77.0〜）。ワークフロー YAML で唯一の provider option 指定方法 |
 
@@ -341,6 +349,29 @@ steps:
 ```
 
 他ステップから `{structured:step-name.field}` でテンプレート参照可能。
+
+#### Machine Checks（`machine_checks:`）（v0.80.0〜）
+
+外部定義の機械検査を step に組み込む。通常 agent step / Team Leader step / parallel agent サブステップで指定できる（`system` / `workflow_call` / parallel 親 / arpeggio は不可）。
+
+```yaml
+steps:
+  - name: implement
+    edit: true
+    machine_checks:
+      - uses: ai-antipattern/redundant-optional-call  # builtins/checks/ 配下のビルトイン
+        enforcement: required   # required | advisory（省略時は外部定義の defaults.enforcement）
+        max_attempts: 3         # FAIL 停止しきい値（省略時は defaults.max_attempts）
+        on_exhausted: abort     # abort | continue（省略時は defaults.on_exhausted、既定 abort）
+    rules:
+      - condition: 実装完了
+        next: review
+```
+
+- `required` FAIL は同じ step へ差し戻す。`max_attempts` 回超過で `on_exhausted` に従う（`abort` → ABORT、`continue` → FAIL のまま次フェーズへ進む）
+- `advisory` は再試行なし、証跡として報告へ渡すのみ
+- ビルトイン `ai-antipattern/redundant-optional-call` は既定 `advisory`（バインドで `required` に変更可）
+- `quality_gates.type: command`（legacy）より `machine_checks` を推奨
 
 ### Step 4: ファセットファイル作成
 

@@ -41,6 +41,11 @@ steps:
     description: AIによる競合解消後に1体のレビュアーでPRをレビューし、指摘の裁定・修正・検証と要件確認を実施する
     kind: workflow_call
     call: review-fix-simple
+    args:
+      gather_instructions: [gather-review, gather-sync-review]
+      review_policy_additions: [merge-sync-review]
+      adjudication_policy_additions: [merge-sync-review]
+      final_gate_policy: [coding, testing, review, architecture, merge-sync-review]
     rules:
       - condition: COMPLETE
         next: push
@@ -82,6 +87,7 @@ steps:
         source: current_pr
         as: status
         rerun_from: "{effect:rerun_ci.rerun_ci.rerun}"
+        recheck_caccia_from: caccia
     wait:
       until: 'when(context.wait_ci.status.headSha != effect.caccia.caccia.headSha || context.wait_ci.status.rerunHeadChanged == true || context.wait_ci.status.ci.finished == true && context.wait_ci.status.headSha == effect.caccia.caccia.headSha)'
       on_timeout: timeout
@@ -98,6 +104,8 @@ steps:
         next: unmergeable
       - condition: when(context.wait_ci.status.reviewDecision == "CHANGES_REQUESTED")
         next: changes_requested
+      - condition: when(context.wait_ci.status.hasLateCodeRabbitReviewThreads == true)
+        next: caccia
       - condition: when(true)
         next: prepared
   - name: head_changed

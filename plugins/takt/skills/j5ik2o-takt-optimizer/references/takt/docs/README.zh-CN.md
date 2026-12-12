@@ -126,12 +126,12 @@ TAKT 需要 Node.js `>=22.22.0` 和 Git `>=2.38`（目标完成判定使用 `git
 
 以下 provider 需要外部 CLI：
 
-- `opencode` — [OpenCode](https://opencode.ai/) CLI，还需运行 `takt install opencode` 安装 SDK。默认使用 v2；v1 需显式选择（参阅[版本配置](./configuration.zh-CN.md#opencode-v1v2-选择)）。
+- `opencode` — [OpenCode v2](https://opencode.ai/) CLI，还需运行 `takt install opencode` 安装 SDK。
 - `claude-headless` — [Claude Code](https://claude.ai/code)
 - `claude-terminal` — 在交互式终端会话中驱动 [Claude Code](https://claude.ai/code)，还需要 [`tmux`](https://github.com/tmux/tmux)
 - `copilot` — [GitHub Copilot CLI](https://docs.github.com/en/copilot/github-copilot-in-the-cli)
 - `cursor` — [Cursor Agent](https://docs.cursor.com/)
-- `kiro` — [Kiro CLI](https://kiro.dev/docs/cli/headless/)
+- `kiro` — 需要 [Kiro CLI](https://kiro.dev/docs/cli/headless/) 3.5.0 或更高版本。TAKT 使用 V3 引擎，打开 V2 保存的对话时会开始新会话。
 - `devin` — [Devin CLI](https://devin.ai/)
 
 可选工具：
@@ -192,6 +192,8 @@ What would you like to do?
 `Create Issue` 会在创建前询问 `Save as a task too? [Y/n]`。Y 或 Enter 会创建 Issue，并继续原有的任务保存和 worktree 设置流程。n 只创建 Issue。Esc 不创建任何内容，并返回同一个菜单。`--pr` 会话不显示 Issue 选项。
 
 在普通 assistant 对话中，可以使用 `/issue 123` 或 `/issue 12 34` 替换当前引用的 Issue，并继续同一个对话。之后的消息和 `/go` 会使用获取到的 Issue 内容。
+
+在普通交互 TUI、manager 和 director 中，可以使用 `/skill:<工具>:<技能名>` 加载 Claude、Codex 或 OpenCode 的技能。按 Tab 可补全工具名和技能名。参阅 [TUI 中的技能展开](./cli-reference.zh-CN.md#tui-中的技能展开)。
 
 ```bash
 # 执行排队任务
@@ -286,9 +288,9 @@ steps:
 | `takt add` | 通过 AI 对话完善任务并加入队列，也可从 GitHub Issue 创建 |
 | `takt run` | 执行所有待处理任务 |
 | `takt watch` | 监视任务队列并自动执行待处理任务 |
-| `takt ui` | 在 `http://127.0.0.1:20525` 启动实验性的 Viewer 优先 Web UI |
-| `takt manager` | 启动实验性目标对话 TUI，与 AI 讨论、加入队列并执行任务。参阅[目标管理（英文）](./goal-management.md) |
-| `takt director` | 打开统览所有 manager 的实验性对话 TUI；参阅 [director](#director实验性) |
+| `takt ui` | 启动实验性 Web UI，在 `http://127.0.0.1:20525` 打开与 Director 的会话 |
+| `takt manager` | 启动目标对话 TUI，与 AI 讨论、加入队列并执行任务。参阅[目标管理（英文）](./goal-management.md) |
+| `takt director` | 打开统览所有 manager 的对话 TUI；参阅 [director](#director) |
 | `takt list` | 管理任务分支：合并、重试、重新排队、请求停止、强制失败、指导或删除 |
 | `takt #N` | 将 GitHub Issue 作为任务输入 |
 | `takt merge` | 使用 workflow 审查、修复并合并 PR |
@@ -300,6 +302,8 @@ steps:
 | `takt workflow inspect` | 检查 workflow 的配置与解析来源 |
 | `takt repertoire add` | 从 GitHub 安装 repertoire package |
 | `takt daemon stop` | 停止后台 daemon |
+| `takt daemon --resident` | 在没有打开 TUI 时保持 daemon 运行 |
+| `takt worker` | 在另一台机器上执行目标任务。参阅 [worker pool 部署指南](./worker-pool.zh-CN.md) |
 | `takt caccia` | 处理 PR 的 CodeRabbit 审查讨论 |
 | `takt resume` | 恢复最近失败或中止的直接运行 |
 | `takt clear` | 清除智能体对话 session |
@@ -321,7 +325,7 @@ manager 支持粘贴图片，并随对话保存被引用的图片。如果 manag
 
 在 `config.yaml` 的 `manager.runtime_assignments` 中列出 manager 可为每个任务选择的 runtime assignment。名称对应 `runtime.yaml` 的 `provider.assignments`，重试或重新排队时保留任务的选择。使用 `manager.refresh_interval_ms` 或 `TAKT_MANAGER_REFRESH_INTERVAL_MS` 调整 TUI 刷新间隔。详情请参阅[目标管理（英文）](./goal-management.md)和[配置指南](./configuration.zh-CN.md)。
 
-manager 是实验性功能，行为、设置和保存的数据格式可能随时更改。它会自动将任务加入队列并执行，因此会产生 provider API 费用。
+manager 会自动将任务加入队列并执行，因此会产生 provider API 费用。
 
 **Slack 对话：** 也可以从配置的 Slack 频道连接到同一个 manager 对话。回复只发送到发言所在的消息列，不会转发 TUI 的回复。Socket Mode App 清单、令牌环境变量、仓库配置以及回答询问的方法，请参阅[通过 Slack 与 manager 对话](./configuration.zh-CN.md#通过-slack-与-manager-对话)。完成等通知仍通过独立的 `TAKT_NOTIFY_WEBHOOK` Incoming Webhook 发送。
 
@@ -341,6 +345,8 @@ takt list --non-interactive --action delete --status failed pr_failed --yes
 # 以 JSON 查看预览列表
 takt list --non-interactive --action delete --status failed pr_failed --format json
 ```
+
+可以通过 Web UI 的侧栏或在启动地址后追加 `/viewer` 打开原有 Viewer。Director 仪表板的用法详见 [Web UI 指南（日文）](../web-ui/README.md#director)。
 
 TAKT 还提供两个客户端集成入口：`takt-acp` 通过 stdio JSON-RPC 作为 [Agent Client Protocol](./cli-reference.zh-CN.md#acp-agent) agent 运行；`takt-mcp` 作为 stdio [MCP server](./cli-reference.zh-CN.md#mcp-server) 运行，让 MCP 客户端（Codex、Claude Code 等）可以加入任务队列、读取 task/run 状态，并向正在运行的 worktree clone 任务发送追加指令。使用 `takt run` 或 `takt watch` 执行待处理任务。
 
@@ -364,7 +370,7 @@ exec preset 的解析顺序是：项目 `.takt/exec/presets/` → 全局 `$TAKT_
 
 exec 输入支持图片附件。使用 `/paste-image` 或 macOS 上的 `Ctrl+V` 附加剪贴板图片；TAKT 会插入 `[Image #N]` 占位符。只有在 Assistant 消息或 `/go` 备注中引用该占位符时，图片才会随请求发送。支持 PNG、JPEG、GIF 和 WebP，内联及剪贴板图片限制为 10 MiB。
 
-## director（实验性）
+## director
 
 在交互终端中打开 director 对话 TUI：
 
@@ -373,15 +379,21 @@ takt director
 takt director --help
 ```
 
-对话由 daemon 持有，关闭并重新打开 TUI 后会继续同一个对话。从另一个负责的仓库启动，也会连接到同一个对话。之前的发言和回复不会重新显示。director 是实验性功能，行为和保存的数据格式可能随时更改，恕不另行通知。对话和事件处理都会调用 provider 并产生费用。
+对话由 daemon 持有，关闭并重新打开 TUI 后会继续同一个对话。从另一个负责的仓库启动，也会连接到同一个对话。之前的发言和回复不会重新显示。对话和事件处理都会调用 provider 并产生费用。
 
-manager 推进其负责的仓库或 workspace 的目标，提交任务、整合成果并申请完成。director 查看所有 manager 的目标和未回答的询问，将需要处理的事项告知人，并通过 manager 对话传达信息。决定仍由人作出；director 只把人明确提出的合并指令转发给负责的 manager，自己不执行合并。
+manager 推进其负责的仓库或 workspace 的目标，提交任务、整合成果并申请完成。director 为请求选择 manager，需要时根据提供的 Git 仓库绝对路径准备 manager。在 TUI 中输入 `/make-goal`，或在 Slack 对话串中发送 `make-goal`，即可生成注册方案。人工确认后，director 把方案交给负责的 manager，由它注册为单个目标或带有子目标的 Epic。director 回答受托目标的普通问题，需要人工判断的问题直接交给人。director 只将人明确提出的合并指令转发给负责的 manager，由 manager 执行合并。
+
+可以在 director 的 TUI 中粘贴图片并随消息发送。director 可以选择对话中已收到的图片并转交给负责的 manager。有关图片输入方式和 provider 限制，请参阅 [director 使用指南](./director.zh-CN.md)。
+
+manager 选择、注册、Slack 按钮、问题接收方、提升与交回、移除 manager（fire）和 Slack 限制，参阅 [director 使用指南](./director.zh-CN.md)。
 
 通过 `takt_tell_manager` 发送的消息，即使 manager 正忙也会保存。工具在保存后立即返回操作 ID 和 manager，无需等待回复；消息按保存顺序处理。回复、失败和中断结果会保存，稍后在 director 界面中以同一操作 ID 通知。manager 列表和状态确认会说明无法读取的 project 及其原因，并继续处理其余 manager。
 
 在全局 `~/.takt/config.yaml` 中设置 `director.slack.channel_id` 和 `director.slack.allowed_user_ids`。
 
-**director 的 Slack：** 使用与 manager 相同的 Slack App 和 `TAKT_SLACK_APP_TOKEN` / `TAKT_SLACK_BOT_TOKEN`，将机器人邀请到 director 频道，并在修改 Slack 配置后重新启动 daemon。配置 `director.slack` 后，可以接收汇总通知并允许获准用户对话，回复发送到原消息列。连接步骤参阅[通过 Slack 与 director 对话](./configuration.zh-CN.md#通过-slack-与-director-对话)，完整的分工与限制参阅 [director CLI 说明](./cli-reference.zh-CN.md#director实验性)。
+**director 的 Slack：** 使用与 manager 相同的 Slack App 和 `TAKT_SLACK_APP_TOKEN` / `TAKT_SLACK_BOT_TOKEN`，将机器人邀请到 director 频道，并在修改 Slack 配置后重新启动 daemon。配置 `director.slack` 后，可以接收汇总通知并允许获准用户对话。受理通知发送到原消息的线程，普通对话的结果作为新消息发布到已配置的频道；对询问的回答和讨论保留在原线程。连接步骤参阅[通过 Slack 与 director 对话](./configuration.zh-CN.md#通过-slack-与-director-对话)，完整的分工与限制参阅 [director CLI 说明](./cli-reference.zh-CN.md#director)。
+
+如果之前在各仓库中设置了 `manager.slack.allowed_user_ids`，请将该列表移至 `~/.takt/config.yaml`。同一 daemon 下的所有 Manager 共用该列表。`manager.slack.channel_id` 仍在各仓库中设置。
 
 ## 配置
 
@@ -599,9 +611,19 @@ TAKT 通过 CodeRabbit 的 Open Source Support Program 获得支持。
 
 <a href="https://coderabbit.link/nrslib">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://victorious-bubble-f69a016683.media.strapiapp.com/White_Typemark_79b9189d19.svg">
-    <source media="(prefers-color-scheme: light)" srcset="https://victorious-bubble-f69a016683.media.strapiapp.com/Orange_Typemark_43bf516c9d.svg">
-    <img alt="CodeRabbit" src="https://victorious-bubble-f69a016683.media.strapiapp.com/Orange_Typemark_43bf516c9d.svg" height="40">
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/coderabbit-logo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="./assets/coderabbit-logo.svg">
+    <img alt="CodeRabbit" src="./assets/coderabbit-logo.svg" height="40">
+  </picture>
+</a>
+
+## 开发合作
+
+<a href="https://dotloft.jp/">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/dotloft-logo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="./assets/dotloft-logo.svg">
+    <img alt="Dotloft" src="./assets/dotloft-logo.svg" height="40">
   </picture>
 </a>
 

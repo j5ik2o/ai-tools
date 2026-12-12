@@ -35,6 +35,7 @@
 | `exceeded_max_steps` | int | - | - | exceeded時のmax_steps値（自動設定） |
 | `exceeded_current_iteration` | int | - | - | exceeded時のイテレーション数（自動設定） |
 | `run_slug` | string | - | - | 実行スラグ（タスク実行ごとの一意ID） |
+| `report_cleanup_run_slugs` | array | - | - | レポートクリーンアップ対象の run_slug 一覧（自動設定） |
 | `source_run_slug` | string | - | - | 再開元の run_slug（自動設定、`resume_mode` と同時必須） |
 | `resume_mode` | enum | - | - | 再開モード（`source_run_slug` が設定された場合は必須） |
 | `resume_point` | object | - | - | サブワークフロー再開ポイント（自動設定、`restart_point` と排他） |
@@ -49,8 +50,13 @@
 | `goal_work_key` | string | - | - | ゴール作業キー（ゴールタスク用） |
 | `runtime_assignment` | string | - | - | ランタイム割り当て指定 |
 | `execution_id` | string | - | - | 実行ID（自動設定） |
+| `worker_name` | string | - | - | ワーカー名（自動設定） |
+| `remote_assignment` | object | - | - | リモート割り当て情報（自動設定） |
+| `remote_artifacts` | object | - | - | リモート成果物情報（自動設定） |
+| `assignment_generation` | int | - | - | 割り当て生成番号（自動設定） |
+| `waiting_reason` | string | - | - | 待機理由（自動設定） |
 | `stop_request` | object | - | - | 停止リクエスト情報（自動設定） |
-| `deletion` | object | - | - | 削除ロック情報（自動設定） |
+| `deletion` | object | - | - | 削除ロック情報（自動設定）。`remote_ack`（boolean、任意）サブフィールドを含む |
 | `auto_requeue_count` | int | - | - | 自動再キュー回数（自動設定） |
 | `caccia_execution_source` | enum | - | - | Caccia実行ソース: `from_pr`（`source: pr_review` 時のみ有効） |
 | `caccia_pushed_head` | object | - | - | Caccia のプッシュ済みHEAD情報（自動設定） |
