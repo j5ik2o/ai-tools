@@ -91,7 +91,7 @@ takt update codex     # 指定対象だけを更新
 
 `takt install deepseek-harness` は必要な公式 SDK を導入します。npm レジストリへの接続が必要です。導入後も動作しない場合は `takt install deepseek-harness --force` で入れ直してください。認証情報と `provider: deepseek-harness` の設定は[設定ガイド](./configuration.ja.md#deepseek-harness-deepseek-harness)を参照してください。
 
-## manager（実験的）
+## manager
 
 manager の TUI では `Ctrl+R` で問い合わせ、`Ctrl+G` で進行中のゴールを開きます。この2つのキーは manager が処理中でも使えます。
 
@@ -101,11 +101,46 @@ manager の TUI では `Ctrl+R` で問い合わせ、`Ctrl+G` で進行中のゴ
 
 manager を開くと、必要なら daemon を起動し、準備が整うまで待ちます。TUI は会話の要求を daemon に送り、結果を表示します。受け付けたターンは TUI を閉じても続きます。同じリポジトリや workspace を担当先として開き直す場合も、同じ担当先で2つ目の TUI を開く場合も、同じ会話につながり、承認待ちの要約があれば再表示されます。前の発言、完了したツールの履歴、返事も、ターンごとにこの順で会話ログに再表示されます（Thinking とツールの合間に出た本文は除きます）。処理中の発言の受付・待機、保存する情報、daemon 再起動後の中断は[ゴール管理ガイド](./goal-management.ja.md)を参照してください。
 
-`takt daemon stop` で manager 用のバックグラウンド daemon を明示的に停止できます。自動終了するのは、対象プロジェクトに未完了のゴール、処理待ちのイベント、待機中・実行中のタスクがなく、プロジェクトの確認処理もなく、TUI の接続と会話の操作（初期化・実行・後片付け）がすべてなくなったときだけです。保存された承認待ちの要約だけでは daemon は起動し続けません。
+Slack の受信が動いている間と `--resident` で起動した場合は daemon が自動終了しません。Slack を使わずに常駐させるには次のように起動します。
 
-`takt manager` は対話端末でゴール相談の TUI を起動します。manager は実験的機能です。動作・設定・保存するデータの形式は予告なく変わることがあります。自動でタスクを投入・実行するため、provider の API の費用がかかります。
+```bash
+takt daemon --resident
+```
 
-## director（実験的）
+daemon がすでに動いている場合、このコマンドは既存 daemon を維持し、常駐起動できなかったことと再起動手順を表示して非ゼロで終了します。常駐起動するには `takt daemon stop` で既存 daemon を停止してから `takt daemon --resident` を実行してください。
+
+このコマンドは起動した端末で動作を続けます。別の端末で `takt daemon stop` を実行するか、SIGTERM などのシグナルで明示的に停止できます。オプションなしの `takt daemon` と manager が自動起動する daemon は従来どおりです。Slack の受信が動いていない場合は、次のものがすべてなくなると自動終了します。
+
+- TUI の接続と会話接続の初期化処理
+- リモート worker の接続と worker pool で実行中のタスク
+- 処理待ち・実行中のイベント、未完了の待機要求とその結果の配送
+- 対象プロジェクトの未完了のゴール（`status` が `completed` ではなく、`executionStatus` が `aborted` でもないもの）
+- inbox の JSON イベント、`pending`・`running` のタスク、未配送の問い合わせ回答
+
+プロジェクトの確認処理が終わってから条件を再確認します。ゴールを読み取れず終了を確認できない場合も動き続けます。Slack の設定やトークンがあるだけでは常駐せず、受信が実際に動いている必要があります。保存された承認待ちの要約だけでは daemon は起動し続けません。
+
+常駐 daemon とバージョンまたは CLI パスが異なる `takt manager` は daemon を入れ替えません。相違内容と更新手順を表示して終了します。更新するには `takt daemon stop` で常駐 daemon を停止し、利用する新しい版の `takt daemon --resident` で起動し直してから manager を開いてください。同じ版・CLI パスの manager は動いている daemon を再利用します。
+
+`takt manager` は対話端末でゴール相談の TUI を起動します。自動でタスクを投入・実行するため、provider の API の費用がかかります。
+
+## worker
+
+`takt worker` は daemon のゴールタスクを別マシンで実行します。仕組みとクラウドでの手順は [worker pool 導入ガイド](./worker-pool.ja.md)を参照してください。
+
+| コマンド | 動作 |
+|----------|------|
+| `takt worker --url <url>` | daemon に接続し、割り当てられたタスクを実行し続ける。`--url` が必須で、トークンは `TAKT_WORKER_TOKEN`、`--token-file <path>`、`--token <token>`（非推奨。ps から読め、警告が出る）のどれか1つで渡す |
+| `takt worker add <name> --concurrency <number>` | worker を登録し、接続トークンを一度だけ標準出力へ表示する |
+| `takt worker list` | 登録名と concurrency をタブ区切りで表示する |
+| `takt worker remove <name>` | 登録を削除し、接続を切る |
+
+add/list/remove は daemon と同じユーザー・グローバル設定ディレクトリで実行します。ディレクトリは `TAKT_CONFIG_DIR` で変更できます。`add` の `--concurrency` は必須で、0以上の安全な整数を受け付けます。0ではその worker にタスクを割り当てません。`builtin` は予約名です。トークンは `list` では表示されず、接続状態も表示しません。concurrency を変えるには登録を削除して登録し直し、新しいトークンを worker に渡します。
+
+接続起動の URL は localhost 以外では HTTPS が必須です。URL 内の認証情報、query、fragment は使えません。worker と daemon の TAKT バージョンをそろえてください。worker 名と上限は登録から決まるため、起動時の `--name` や `--concurrency` はありません。SIGINT または SIGTERM で停止できます。
+
+登録削除で接続トークンは無効になりますが、配布済みの Git トークンは失効しません。必要な失効は GitHub 側でも行ってください。組み込み上限と配布する認証情報は [daemon 設定](./configuration.ja.md#daemon-worker-pool)を参照してください。
+
+## director
 
 `takt director` は対話端末で会話の TUI を開きます。会話は daemon が保持するため、閉じて起動し直すと前の会話の続きにつながります。別の担当リポジトリから起動しても同じ会話です。前の画面の発言や返事は再表示せず、履歴は provider のセッションで管理します。
 
@@ -114,13 +149,19 @@ takt director
 takt director --help
 ```
 
-director は実験的機能で、動作や保存するデータの形式は予告なく変わることがあります。人の発言とイベントによるターンには provider の費用がかかります。manager がゴールを進めてタスクを実行し、director は全 manager の確認、人への通知、人の明示的なマージ指示の担当 manager への転送を行います。director 自身は PR をマージしません。役割分担、グローバルの `director.slack` 設定と Slack 接続は、[director の役割](./goal-management.ja.md#director-の役割)を参照してください。
+TUI では `Ctrl+V` と対応端末の直接貼り付けで画像を添付できます。本文中の `[Image #n]` を含む発言として送信します。保存先と provider ごとの制限は[画像を貼って相談する](./director.ja.md#画像を貼って相談する)を参照してください。
+
+director は必要な画像だけを `takt_tell_manager` の省略可能な `imageAttachmentIds` で指定し、manager に渡せます。指定できるのは、その director の会話ですでに受け取った画像の ID だけです。未送信の画像、別の会話の画像、不明な ID、利用不能な画像を指定すると伝言全体を拒否します。ID を省略した場合はテキストだけを送ります。指定画像は manager に複製され、AI に渡ります。未処理の伝言が参照する複製は片付けから保護されます。Slack の画像入力は未対応です。
+
+人の発言とイベントによるターンには provider の費用がかかります。manager がゴールを進めてタスクを実行します。director は担当を選び、人が1回確認する登録案を出し、任されたゴールの通常質問に答え、人宛ての質問を届けます。人の明示的なマージ指示は担当 manager に転送し、director 自身は PR をマージしません。登録、質問の宛先、昇格と戻し、fire、Slack の設定と制限は[director の使い方](./director.ja.md)を参照してください。
 
 `takt_tell_manager` の伝言は、manager が処理中でも保存されます。保存した時点で操作 ID と manager が返り、返事を待たずに保存順に処理されます。返事・失敗・中断は保存され、あとで同じ操作 ID 付きで director の画面に知らされます。manager 一覧（`takt_list_managers`）は、読めない project を理由付きで示し、読める manager の処理を続けます。
 
 ## Web UI の起動と実行記録
 
 `takt ui` は実験的なローカル Web UI を `http://127.0.0.1:20525` で起動し、`--port` でポートを変更できます。起動時には、予告なく仕様が変更される可能性があることを表示します。同じ `TAKT_CONFIG_DIR` のインスタンスがすでに動いている場合は二重起動せず、実際の URL と PID を表示します。グレースフルに停止するには `takt ui stop`、停止後に起動し直すには `takt ui restart [--port <number>]` を使用します。
+
+Director は同じ `TAKT_CONFIG_DIR` で稼働中の daemon に接続します。daemon がなければ、最初の接続で常駐 daemon を自動で起動します。daemon は Web UI と別に動き、`takt daemon stop` で停止できます。
 
 Web UI の実行記録は `TAKT_CONFIG_DIR` 配下に保存されます。同じプロジェクトを CLI と Web UI から同時に操作することはサポートしていません。実行中は一方から操作してください。
 
@@ -192,6 +233,30 @@ Issueを読み込んでいる場合は、最新のタスクが現在のIssueの�
 選択内容は一時的で永続化されません。workflow、mode、provider、model の変更は、次の通常メッセージまたは `/go` で新しい AI session を作り、以前の会話履歴を参照情報として1回だけ渡します。effort だけの変更は現在の session の次回呼び出しへ適用されます。provider を変更すると、一時的な model と effort は消去されます。次の入力までに同じ設定コマンドを複数回実行した場合は、各設定で最後に選択した値だけが適用されます。これらの会話用 override は workflow 実行には影響しません。
 
 /go 後の保存・Issue 作成・即時実行と /tell・/retry・/requeue の結果は、画面通知と同じ内容で会話履歴に記録されます。次の発言や /go で保存したタスク名、Issue 番号、未保存・キャンセル・失敗の理由を参照できます。保存や Issue 作成に失敗しても理由を通知して同じ会話へ戻ります。設定入力で保存をキャンセルした場合も会話へ戻り、再選択は強制されません。Issue 作成後に保存が失敗した場合は作成済みの Issue と未保存のタスクを区別します。/issue と会話設定の切り替え通知は、この操作結果の記録対象に含まれません。
+
+### TUIでのスキル展開
+
+通常の対話TUI、managerのTUI、directorのTUIでは入力の先頭に `/skill:<ツール>:<スキル名>` を指定できます。
+
+```text
+/skill:claude:review-helper この差分を見て
+```
+
+対応ツールと固定の置き場所は次のとおりです。会話のproviderとは独立して参照します。
+
+| ツール | SKILL.mdの置き場所 |
+|--------|-------------------|
+| `claude` | `~/.claude/skills/<スキル名>/SKILL.md` |
+| `codex` | 第1候補 `~/.agents/skills/<スキル名>/SKILL.md`、第2候補 `~/.codex/skills/<スキル名>/SKILL.md` |
+| `opencode` | `~/.config/opencode/skills/<スキル名>/SKILL.md` |
+
+Codexで同名のスキルが両方にある場合は第1候補を使います。第1候補がない場合だけ第2候補を使い、読み取り失敗時には切り替えません。環境変数（`CODEX_HOME`、`XDG_CONFIG_HOME` など）や設定で場所を変更せず、プロジェクト内は探索しません。
+
+AIへ送るメッセージにはSKILL.mdの本文、スキルフォルダの場所、続きの指示を含めます。scriptsやreferencesなどの補助ファイルは埋め込まず、スキルファイルも変更しません。スキル名にパス区切りや `..` は使えません。symlinkを含めて固定の置き場所の外を参照する指定は拒否します。
+
+TABでツール名とスキル名を補完できます。`/skill:cl` は `/skill:claude:` に補完されます。複数候補は表示し、上下キーで選んでTABで確定できます。Codexの候補は両ルートを合わせて重複を除きます。置き場所がなければ候補を出さず、入力を保持します。
+
+読み込めない場合はエラーと対象パスを表示し、AIへ送信しません。Codexのエラーには両方のパスを表示します。本文中の `/skill:`、既存スラッシュコマンド、exec・Slackの入力にはこの展開を適用しません。
 
 ### 形式仕様の検証
 

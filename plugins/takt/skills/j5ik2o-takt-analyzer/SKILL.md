@@ -17,7 +17,7 @@ description: >
 
 既存のTAKTワークフローとファセットを分析し、問題点の検出と改善提案を行う。
 
-> **前提 takt バージョン**: v0.77.0
+> **前提 takt バージョン**: v0.80.0
 
 ## 参照資料
 
@@ -66,7 +66,8 @@ description: >
 | edit=false + ビルド操作 | `edit: false` のステップのインストラクションがビルドコマンド（`cargo check` 等）の禁止を明示しているか。読み取り専用サンドボックスでビルドは `Operation not permitted` で失敗する | Warning |
 | supervise失敗の遷移先 | `supervise` の失敗ルールが `plan` に遷移していないか。修正可能な問題は `fix` へ遷移すべきで、`supervise → plan` は根本設計変更が必要な場合のみ | Warning |
 | CI実行の責任配置 | `supervise`/`ai_review` 等の `edit: false` ステップのインストラクションがCIの直接実行を禁止し、`fix`/`implement` のレポート証跡確認のみを求めているか | Warning |
-| command quality gate | `quality_gates` の `type: command` が agent step にだけ置かれ、config 側で `workflow_command_gates.custom_scripts: true` が有効化されているか | Warning |
+| command quality gate | `quality_gates` の `type: command` が agent step にだけ置かれ、config 側で `workflow_command_gates.custom_scripts: true` が有効化されているか（新規には `machine_checks` を推奨） | Warning |
+| machine_checks 配置 | `machine_checks` が agent step / Team Leader / parallel agent サブステップにのみ置かれ、`system` / `workflow_call` / parallel 親 / arpeggio には置かれていないか（v0.80.0〜 拒否）。command executor を使う場合は `workflow_machine_checks.custom_scripts: true` が必要（`workflow_command_gates.custom_scripts` では不可） | Warning |
 | 削除された実行設定 | `workflow_config.provider` / `model` / `provider_options`、step の `provider` / `model` / `provider_options`、`workflow_call.overrides` が残っていないか（v0.77.0〜 ロード時に拒否）。ツール許可は `capabilities`、provider・model・effort は `runtime.yaml` へ移す | Critical |
 | provider_routing 移行 | `persona_providers` を使用していないか（v0.47.0〜非推奨）。`provider_routing`（`personas`/`tags`/`steps` 軸）を使用すべき | Warning |
 | edit権限 | `edit: true`のステップに適切な`required_permission_mode`があるか | Info |

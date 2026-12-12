@@ -9,6 +9,8 @@ TAKT の全設定オプションを掲載しています。クイックスター
 
 `~/.takt/config.yaml` で TAKT のデフォルト設定を行います。このファイルは初回実行時に自動作成されます。すべてのフィールドは省略可能です。
 
+daemon はグローバルの `config.yaml` とプロジェクトの `.takt/config.yaml` で通常ファイルへのシンボリックリンクを使用できます。home-manager や GNU Stow で管理する設定も対象です。リンク先は256 KiB以下の通常ファイルである必要があります。リンク切れや不正なリンク先はエラーになり、設定ファイル自体がない場合は既定値を使います。この対応は設定ファイルに限り、daemon のほかの非公開ファイルには適用されません。
+
 グローバル設定ディレクトリと現在のプロジェクトの `.takt/` が同じ場所を指す場合、TAKT は起動時にエラーを返します。ホームディレクトリやシンボリックリンク経由で重なる場合は、`TAKT_CONFIG_DIR` を別のディレクトリに設定してください。
 
 ```yaml
@@ -161,8 +163,10 @@ dynamic parallel と `dynamic_facets` の selector は読み取り専用で、`R
 #   custom_merge_files: false            # 外部マージファイルを許可（デフォルト: false）
 # workflow_runtime_prepare:              # ランタイム prepare ポリシー
 #   custom_scripts: false                # カスタムスクリプトを許可（デフォルト: false、ビルトインプリセットは常に許可）
-# workflow_command_gates:                # workflow YAML command quality gate ポリシー
+# workflow_command_gates:                # legacy command quality gate ポリシー
 #   custom_scripts: false                # workflow YAML の command gate を許可（デフォルト: false）
+# workflow_machine_checks:               # custom command 機械検査ポリシー
+#   custom_scripts: false                # global/project の command executor を許可（デフォルト: false）
 # workflow_system_commands:             # workflow の system command input を許可するポリシー
 #   custom_scripts: false
 # sync_conflict_resolver:                # sync conflict resolver ポリシー
@@ -193,7 +197,8 @@ dynamic parallel と `dynamic_facets` の selector は読み取り専用で、`R
 |-----------|------|---------|------|
 | `language` | `"en"` \| `"ja"` | `"en"` | UI 言語 |
 | `director.slack.channel_id` | string | - | director の Slack チャンネル。グローバル設定のみ。[Slack で director と会話する](#slack-で-director-と会話する)を参照。 |
-| `director.slack.allowed_user_ids` | string[] | - | Slack から director への発言を許可するユーザー。`director.slack` を設定するときは必須。空配列では誰の発言も受け付けない。 |
+| `director.slack.allowed_user_ids` | string[] | - | Slack から director への発言と、director の登録・問い合わせボタンの操作を許可するユーザー。`director.slack` を設定するときは必須。空配列では誰の発言や操作も受け付けない。 |
+| `manager.slack.allowed_user_ids` | string[] | - | 全 manager 共通の Slack 許可リスト。グローバル設定のみ。未指定・空配列では誰の発言やボタン操作も受け付けない。`channel_id` はリポジトリ設定に残す。 |
 | `logging.level` | `"debug"` \| `"info"` \| `"warn"` \| `"error"` | `"info"` | ログレベル |
 | `logging.trace` | boolean | `false` | trace レベルのログを有効化（高頻度のデバッグノイズを抑制） |
 | `logging.debug` | boolean | `false` | デバッグログを有効化（`debug.log` + `prompts.jsonl`） |
@@ -205,10 +210,10 @@ dynamic parallel と `dynamic_facets` の selector は読み取り専用で、`R
 | `prevent_sleep` | boolean | `false` | macOS アイドルスリープ防止（caffeinate） |
 | `notification_sound` | boolean | `true` | 通知音の有効化 |
 | `notification_sound_events` | object | - | イベントごとの通知音切り替え |
-| `concurrency` | number (1-10) | `1` | `takt run` / `takt watch` の並列タスク数 |
+| `concurrency` | number (1-10) | `1` | `takt run` / `takt watch` の並列タスク数。daemon のゴールタスクではプロジェクトごとの上限 |
 | `task_poll_interval_ms` | number (100-5000) | `500` | 新規タスクのポーリング間隔 (`takt run` / `takt watch`) |
 | `interactive_preview_steps` | number (0-10) | `3` | インタラクティブモードでの step プレビュー数 |
-| `assistant.formal_spec` | boolean \| `"Y/n"` \| `"y/N"` \| object | mode `"y/N"`、comments `true` | Alloy／Quint のガイダンスを追加し、要件を両方の記法でも表現します。object 形式では `mode`、`comments`、`model_check_timeout_seconds` を独立して指定できます。`comments: false` は自然言語の意味コメント指示だけを外し、形式仕様の量・要件網羅・構文と正確性の指示は維持します。`model_check_timeout_seconds` は `/verify` の `quint verify` と Alloy Analyzer に適用する上限秒数（1〜86,400 の整数、デフォルト 900）で、`parse`／`typecheck`／`run` の 60 秒は変わりません。project と global の object はフィールド単位で解決され、project が優先されます。`true` と `false` は質問せず使用します。TTY では `"Y/n"` と `"y/N"` を Yes／No の既定回答として会話セッションごとに1回質問し、非 TTY では標準入力を消費せず既定回答を採用します。Gherkin のガイダンスは開発・実装タスクにだけ適用されます。 manager もこの設定を使い、質問せず `true`／`"Y/n"` では両記法を含め、`false`／`"y/N"` では含めません。TUI・Slack の manager の会話でも `/verify` を使えます。 |
+| `assistant.formal_spec` | boolean \| `"Y/n"` \| `"y/N"` \| object | mode `"y/N"`、comments `true` | Alloy／Quint のガイダンスを追加し、要件を両方の記法でも表現します。object 形式では `mode`、`comments`、`model_check_timeout_seconds` を独立して指定できます。`comments: false` は自然言語の意味コメント指示だけを外し、形式仕様の量・要件網羅・構文と正確性の指示は維持します。`model_check_timeout_seconds` は `/verify` の `quint verify` と Alloy Analyzer に適用する上限秒数（1〜86,400 の整数、デフォルト 900）で、`parse`／`typecheck`／`run` の 60 秒は変わりません。project と global の object はフィールド単位で解決され、project が優先されます。`true` と `false` は質問せず使用します。TTY では `"Y/n"` と `"y/N"` を Yes／No の既定回答として会話セッションごとに1回質問し、非 TTY では標準入力を消費せず既定回答を採用します。Gherkin のガイダンスは開発・実装タスクにだけ適用されます。 Manager は対話の `/verify` で、質問せずこのモードの既定回答を使います。Manager と Director の登録案を検査するときは「Quint で検証」を選びます。 |
 | `auto_requeue_max_attempts` | 非負整数 | `0` | `takt run` / `takt watch` 中に失敗した workflow task を自動 requeue する上限回数。`0` で無効 |
 | `ignore_exceed` | boolean | `false` | `takt run` / `takt watch` の iteration 上限無視を設定します。CLI で `--ignore-exceed` を指定した場合は CLI 指定が優先されます |
 | `sync_project_local_takt_on_retry` | boolean | `true` | 既存 worktree の再試行位置を選ぶ前、または SDK を確認する前にルートの project-local `.takt` を同期します。SDK 導入を断った場合や選択を中止した場合も同期済みのファイルは残ります。`false` では worktree 側のコピーを維持します。 |
@@ -257,13 +262,88 @@ dynamic parallel と `dynamic_facets` の selector は読み取り専用で、`R
 | `workflow_mcp_servers` | object | すべて `false` | MCP サーバートランスポートポリシー（`stdio`, `sse`, `http` トグル） |
 | `workflow_arpeggio` | object | すべて `false` | Arpeggio カスタムコードポリシー（`custom_data_source_modules`, `custom_merge_inline_js`, `custom_merge_files`） |
 | `workflow_runtime_prepare` | object | `{ custom_scripts: false }` | ランタイム prepare ポリシー（ビルトインプリセットは常に許可） |
-| `workflow_command_gates` | object | `{ custom_scripts: false }` | workflow YAML command quality gate ポリシー |
+| `workflow_command_gates` | object | `{ custom_scripts: false }` | legacy workflow YAML command quality gate ポリシー |
+| `workflow_machine_checks` | object | `{ custom_scripts: false }` | global/project custom command 機械検査のポリシー。legacy command gate とは独立 |
 | `workflow_system_commands` | object | `{ custom_scripts: false }` | workflow の system command input を許可するポリシー |
-| `workflow_overrides` | object | - | workflow レベルの上書き。トップレベル / step 単位 / persona 単位の `quality_gates`（AI ディレクティブまたは `type: command` ゲート）と `quality_gates_edit_only` |
+| `workflow_overrides` | object | - | トップレベル / step / persona 単位の legacy `quality_gates`、トップレベル / step 単位の `machine_checks`、`quality_gates_edit_only`、`machine_checks_edit_only` |
 | `sync_conflict_resolver` | object | `{ auto_approve_tools: false }` | sync conflict resolver ポリシー |
 | `observability` | object | 無効 | OpenTelemetry foundation の opt-in 設定。`enabled` で SDK を初期化し、`monitor` は workflow metric を `.takt/runs/<run>/monitor.json` に出力し、`session_log_exporter` は span 由来の shadow session log を出力します。`usage_events_phase` は phase 粒度の usage events を `.takt/runs/<run>/logs/<session>-usage-events.phase.jsonl` に出力します。`enabled: true` と `OTEL_EXPORTER_OTLP_ENDPOINT` が揃うと、TAKT は標準の `OTEL_EXPORTER_OTLP_*` 環境変数で span と metric も OTLP 送信します。TAKT 独自の OTLP config キーはありません。 |
 
 Codex、Claude SDK、claude-headless、Copilotの一時的なHTTP 429は同じproviderで最大8回再試行します。待機時間は1、2、4、8、16、30、30、30秒です。Codex、Claude SDK、claude-headless、Copilot、OpenCodeでツール実行イベントを観測した試行では429を受けても操作の重複を防ぐため自動再試行しません。OpenCodeは通常の一時障害と試行予算を共有し、250ms・500ms待機して最大2回再試行します（合計3試行）。再試行で成功すれば通常完了します。使用枠・クレジット・spend capの使い切り通知は再試行せず、直ちに`rate_limit_fallback.switch_chain`へ進みます。ツールイベントを観測せずに429が続く場合は再試行予算を消費してから同じ切り替え処理へ進みます。使い切りと429の両方を含む失敗は使い切りとして扱います。Copilotの`session.error`が月間クォータ切れ（`statusCode` 402、`errorType: quota`、`errorCode: quota_exceeded`のいずれか）を示す場合も使い切りとして扱い、再試行せず直ちに`rate_limit_fallback.switch_chain`へ進みます。切り替え先がなければ従来どおり停止します。再試行の設定項目はありません。429以外の既存の再試行条件は維持します。
+
+## daemon worker pool
+
+### Manager の GitHub アカウント
+
+`daemon.manager_github_accounts` は Manager ID と gh のユーザー名の対応表です。`takt_list_managers` で ID と現在の `githubAccount` を確認できます。
+
+```yaml
+daemon:
+  manager_github_accounts:
+    manager-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: nrslib
+```
+
+キーは実際の Manager ID に置き換えてください。
+
+`takt_add_manager` の `githubAccount: "nrslib"`、設定ファイルの編集、Director の `takt_set_manager_github_account`（`managerId` と `githubAccount`）は同じ保存先を使います。ツールで `githubAccount: null` を指定するか対応表から ID を削除すると解除できます。workspace Manager は全リポジトリで1つのアカウントを使います。
+
+変更・解除は同じ daemon の後続操作に反映されます。指定がなければ daemon の `GH_TOKEN`、`GITHUB_TOKEN` の順に使い、どちらもなければ gh の keyring で選択中のアカウントを使います。指定時は `gh auth token --hostname github.com --user <name>` で取得したトークンを担当操作の子環境だけに渡します。取得できない場合は別アカウントへ切り替えず操作を止め、ユーザー名と `gh auth login --hostname github.com` による対処方法を返します。TAKT がログインを代行することはありません。
+
+割り当て時は github.com の SSH URL も操作の環境内で HTTPS に変換し、gh の credential helper で認証します。保存済みの remote URL は変更しません。
+
+保存するのはユーザー名だけです。トークンを設定、リポジトリの `.takt`、ログ、通知、`.takt/.runtime/env.sh` に書きません。対象は github.com のローカル実行です。remote worker の `credentials.gh` は別設定です。
+
+### Worker の設定
+
+`daemon` はグローバルの `~/.takt/config.yaml` 専用です。`TAKT_CONFIG_DIR` を指定した場合は、そのディレクトリの `config.yaml` を使います。プロジェクト設定には置きません。導入手順は [worker pool ガイド](./worker-pool.ja.md)を参照してください。
+
+```yaml
+daemon:
+  builtin_worker:
+    concurrency: 1
+  remote_worker:
+    host: 127.0.0.1
+    port: 54322
+    credentials:
+      git: ${WORKER_GIT_TOKEN}
+      gh: ${WORKER_GH_TOKEN}
+      providers:
+        openai: ${WORKER_OPENAI_KEY}
+```
+
+| フィールド | 値と動作 |
+|------------|----------|
+| `daemon.builtin_worker.concurrency` | 0以上の安全な整数。全プロジェクトで共有する組み込み worker の上限。未指定なら共有上限を設けず、各プロジェクトの `concurrency` を使う。0なら組み込みでは実行しない |
+| `daemon.remote_worker.host` | 待受アドレス。`remote_worker` を設定する場合は必須 |
+| `daemon.remote_worker.port` | 必須の0〜65535の整数。0はOSが空きポートを選ぶため、固定の前段には通常固定ポートを使う |
+| `daemon.remote_worker.credentials.git` | Git トークンの環境変数参照。タスク子環境の Git credential helper で使う |
+| `daemon.remote_worker.credentials.gh` | gh トークンの環境変数参照。タスク子環境の `GH_TOKEN` と `GITHUB_TOKEN` に渡す |
+| `daemon.remote_worker.credentials.providers` | 下表の provider 認証情報の環境変数参照 |
+
+`remote_worker` を省略するとネットワーク待受は開始しません。組み込み上限を明示しても、プロジェクト側の `concurrency` を超えて実行しません。PRマージ用タスクと origin のないタスクは組み込み限定で、組み込み上限が0だと進みません。登録済み worker の名前と上限は daemon 側の `takt worker list` で確認し、登録・削除は [worker CLI](./cli-reference.ja.md#worker)で行います。登録一覧を YAML に直接書く設定はありません。
+
+`port: 0` の実ポートは `~/.takt/daemon-logs/*.json` にある起動infoの `message` で確認できます。`TAKT_CONFIG_DIR` を指定した場合の保存先は `$TAKT_CONFIG_DIR/daemon-logs/*.json` です。`Daemon started (12345), worker port: 49152` のPIDを現在の daemon のPIDと照合してください。手動起動（`takt daemon --resident`）と自動起動の両方で記録されます。待受ホストと記録されたポートから worker の接続URLを作ります。たとえばホストが `127.0.0.1` で実ポートが `49152` なら `http://127.0.0.1:49152` です。localhost以外への接続にはHTTPSが必要です。リバースプロキシを使う場合は公開HTTPS URLを worker に指定し、daemon内部の待受ホストと実ポートへ転送します。公開ポートとログに記録された内部ポートは異なる場合があります。
+
+認証設定の値は `${ENV_NAME}` 形式の参照だけを受け付け、平文の秘密値は受け付けません。参照先は daemon の環境で解決されます。空・未設定、または8192バイトを超える値では認証配送が失敗します。設定していない環境変数を自動で全配送することはありません。
+
+| `providers` のキー | タスク子環境の変数 |
+|--------------------|--------------------|
+| `anthropic` | `ANTHROPIC_API_KEY` |
+| `openai` | `OPENAI_API_KEY` |
+| `gemini` | `GEMINI_API_KEY` |
+| `google` | `GOOGLE_API_KEY` |
+| `groq` | `GROQ_API_KEY` |
+| `openrouter` | `OPENROUTER_API_KEY` |
+| `copilot` | `COPILOT_GITHUB_TOKEN` |
+| `kiro` | `KIRO_API_KEY` |
+| `opencode` | `OPENCODE_API_KEY` |
+| `cursor` | `CURSOR_API_KEY` |
+
+配布値はタスクごとの子プロセス環境へ重ね、provider の対応する TAKT 認証設定にも適用します。明示した配布値を worker の既存認証より優先し、配布しない項目は worker の既存認証を使います。worker 自体や同時実行中の別タスクの環境は変更しません。接続トークンはタスク用認証と別で、子プロセスへ渡しません。Git トークンは origin URL や保存 Git config に埋め込まず、割り当ての origin と protocol・host が一致する要求に使います。
+
+リモートタスクで使う MCP サーバーの認証値は `${MCP_TOKEN}` などの環境変数参照で指定し、参照先の変数は worker 側で設定します。HTTP・SSE の認証ヘッダーでは `${env:MCP_TOKEN}` も使えます。認証値を直接書くと、daemon はリモートタスクの入力を保存する前に拒否します。
+
+daemon 設定は起動時に読むため、変更後は `takt daemon stop` で停止してから起動し直します。配布元の環境変数を変更した場合も、起動サービスへ反映して再起動してください。登録削除では配布済み Git トークンは失効せず、必要な失効は GitHub 側で行います。
 
 ## Caccia レビューループ
 
@@ -332,6 +412,7 @@ ignore_exceed: false          # takt run / takt watch で --ignore-exceed 相当
 #   kiro:
 #     agent: my-default-agent
 #     effort: medium
+#     mode: spec          # Kiro CLI V3 エージェントモード: default または spec（この例のように agent を指定すると無視される）
 #   pi:
 #     extensions: [npm:pi-fff]
 #     no_skills: true
@@ -411,12 +492,12 @@ OpenCode の `event_limit` は既定で 500,000、`text_byte_limit` は 1 MiB、
 | `auto_pr` | boolean | - | worktree 実行後に PR を自動作成 |
 | `caccia` | object | 無効 | CodeRabbit レビューループ設定（上記参照） |
 | `draft_pr` | boolean | `false`（global 設定由来） | 自動作成する PR を draft として作成 |
-| `concurrency` | number (1-10) | `1`（global 設定由来） | `takt run` / `takt watch` の並列タスク数 |
+| `concurrency` | number (1-10) | `1`（global 設定由来） | `takt run` / `takt watch` の並列タスク数。daemon のゴールタスクではこのプロジェクトの上限 |
 | `auto_requeue_max_attempts` | 非負整数 | `0`（global 設定またはデフォルト由来） | `takt run` / `takt watch` 中に失敗した workflow task を自動 requeue する上限回数。`0` で無効 |
 | `ignore_exceed` | boolean | `false`（global 設定またはデフォルト由来） | `takt run` / `takt watch` の iteration 上限無視を設定します。CLI で `--ignore-exceed` を指定した場合は CLI 指定が優先されます |
 | `base_branch` | string | - | クローン作成のベースブランチ（グローバルを上書き、デフォルト: リモートのデフォルトブランチ） |
 | `assistant.init_files` | string[] | - | project config 専用のインタラクティブ assistant 初期コンテキストファイル。パスは project root 相対で指定します。絶対パス、project root 外へ解決されるパス、`.env*` / `.npmrc` / `.pypirc` / `.netrc` / `*.pem` / `*.key` / `.git/**` などの機密ファイルパターンは拒否されます。存在しないパス、ディレクトリ、読めないファイルは分かるエラーになります。最大16ファイルまで指定でき、1ファイルは256KiB、合計本文は1MiBまでです。未設定または空の場合、`CLAUDE.md`、`AGENT.md`、`AGENTS.md`、`TAKT.md` などは自動探索されません。assistant の provider/model だけを制御する `takt_providers.assistant` とは別設定です。 |
-| `assistant.formal_spec` | boolean \| `"Y/n"` \| `"y/N"` \| object | mode `"y/N"`、comments `true`（global 設定またはデフォルト由来） | 要件を Alloy／Quint の両方の記法でも表現するガイダンスを追加するプロジェクト上書きです。object 形式では `mode`、`comments`、`model_check_timeout_seconds` を独立して指定でき、未指定フィールドは global またはデフォルトへフォールバックします。`comments: false` は自然言語の意味コメント指示だけを外し、形式仕様の量・要件網羅・構文と正確性の指示は維持します。`"Y/n"`／`"y/N"` への回答はセッション内だけで保持し、会話の再開時には改めて解決します。ACP と非 TTY では質問せず設定の既定回答を採用します。Gherkin のガイダンスは開発・実装タスクにだけ適用されます。廃止済みの `assistant.gherkin` は警告後に無視され、変換・永続化・ファイル更新は行いません。 manager もこの設定を使い、質問せず `true`／`"Y/n"` では両記法を含め、`false`／`"y/N"` では含めません。TUI・Slack の manager の会話でも `/verify` を使えます。 |
+| `assistant.formal_spec` | boolean \| `"Y/n"` \| `"y/N"` \| object | mode `"y/N"`、comments `true`（global 設定またはデフォルト由来） | 要件を Alloy／Quint の両方の記法でも表現するガイダンスを追加するプロジェクト上書きです。object 形式では `mode`、`comments`、`model_check_timeout_seconds` を独立して指定でき、未指定フィールドは global またはデフォルトへフォールバックします。`comments: false` は自然言語の意味コメント指示だけを外し、形式仕様の量・要件網羅・構文と正確性の指示は維持します。`"Y/n"`／`"y/N"` への回答はセッション内だけで保持し、会話の再開時には改めて解決します。ACP と非 TTY では質問せず設定の既定回答を採用します。Gherkin のガイダンスは開発・実装タスクにだけ適用されます。廃止済みの `assistant.gherkin` は警告後に無視され、変換・永続化・ファイル更新は行いません。 Manager は対話の `/verify` で、質問せずこのモードの既定回答を使います。Manager と Director の登録案を検査するときは「Quint で検証」を選びます。 |
 | `provider_options` | object | - | provider 固有オプション |
 | `provider_profiles` | object | - | provider 固有のパーミッションプロファイル |
 | `vcs_provider` | `"github"` \| `"gitlab"` | 自動検出 | VCS プロバイダー（グローバル設定と自動検出を上書き） |
@@ -424,7 +505,8 @@ OpenCode の `event_limit` は既定で 500,000、`text_byte_limit` は 1 MiB、
 | `workflow_mcp_servers` | object | - | MCP サーバートランスポートポリシー（グローバルを上書き） |
 | `workflow_arpeggio` | object | - | Arpeggio カスタムコードポリシー（グローバルを上書き） |
 | `workflow_runtime_prepare` | object | - | ランタイム prepare ポリシー（グローバルを上書き） |
-| `workflow_command_gates` | object | - | workflow YAML command quality gate ポリシー（グローバルを上書き） |
+| `workflow_command_gates` | object | - | legacy workflow YAML command quality gate ポリシー（グローバルを上書き） |
+| `workflow_machine_checks` | object | - | global/project custom command 機械検査ポリシー（project の明示値が global を上書き） |
 | `workflow_system_commands` | object | - | workflow の system command input を許可するポリシー |
 | `sync_conflict_resolver` | object | - | sync conflict resolver ポリシー（グローバルを上書き） |
 | `observability` | object | - | プロジェクトレベルの OpenTelemetry opt-in 上書き。`enabled` で SDK を初期化し、`monitor` は workflow metric を `.takt/runs/<run>/monitor.json` に出力し、`session_log_exporter` は span 由来の shadow session log を出力します。`usage_events_phase` は phase 粒度の usage events を `.takt/runs/<run>/logs/<session>-usage-events.phase.jsonl` に出力します。`enabled: true` と `OTEL_EXPORTER_OTLP_ENDPOINT` が揃うと、TAKT は標準の `OTEL_EXPORTER_OTLP_*` 環境変数で span と metric も OTLP 送信します。TAKT 独自の OTLP config キーはありません。 |
@@ -470,6 +552,38 @@ TAKT_ALLOY_CONCURRENCY=1 TAKT_ALLOY_HEAP=2g TAKT_ALLOY_STACK=128m takt
 検証の失敗・エラー・時間切れでは`.takt/runs/verify-*/`の仕様とログを保持し、保存先を結果メッセージに表示します。保持したディレクトリは自動掃除の対象外です。不要になったら手動で削除してください。成功時は結果の解釈が終わってから削除します。
 
 保持マーカーの書き込みに失敗した場合は所有権マーカーを保持マーカーへ移動し、保存先と書き込みエラーを通知します。移動にも失敗した場合は所有権マーカーを残し、保持を確定できない旨と保存先、両方のエラーを通知します。残った所有権マーカーは所有するNodeプロセスの終了後もディレクトリを自動掃除から保護します。必要な成果物を手動で退避してください。
+
+## 機械検査のポリシーと override
+
+global `~/.takt/checks/` または project `.takt/checks/` で定義した custom command executor は既定で無効です。legacy command gate とは独立に、global または project config で許可します。
+
+```yaml
+workflow_machine_checks:
+  custom_scripts: true
+```
+
+project の明示値（`false` を含む）は global より優先されます。`TAKT_WORKFLOW_MACHINE_CHECKS_CUSTOM_SCRIPTS=true|false` はファイル値より優先され、root object は `TAKT_WORKFLOW_MACHINE_CHECKS={"custom_scripts":true}` でも指定できます。許可なしの global / project custom command 参照は、step fragment や config override 由来でも workflow 読み込み時に失敗します。builtin check にはこの許可は不要です。相対指定の実行ファイルパスと `cwd` は実行時の ProjectRoot を基準に解決するため、global 定義でも各 project の `./scripts/...` を利用できます。実行ファイルと `cwd` は ProjectRoot 外も指定できます。
+
+`~/.takt/config.yaml` と project `.takt/config.yaml` の両方で、共通および step 固有の検査を指定できます。この例では `.takt/checks/project/` に `project/lint` と `project/existing-script` を定義し、カスタムスクリプトを有効にしておきます。
+
+```yaml
+workflow_overrides:
+  machine_checks:
+    - uses: project/lint
+      enforcement: required
+      max_attempts: 3
+      on_exhausted: abort
+  machine_checks_edit_only: true
+  steps:
+    implement:
+      machine_checks:
+        - uses: project/existing-script
+          enforcement: advisory
+```
+
+merge は additive で、global 共通 → global step → project 共通 → project step → step fragment → workflow step の順です。同じ `uses` ID を複数層で使うと、黙った重複排除ではなく読み込み時の重複エラーになります。共通一覧は parallel の子を含む対応する agent step だけが継承し、parallel 親と arpeggio 親は継承しません。これらの非対応の親に workflow で直接宣言する場合と step 固有で明示する場合は、従来どおりエラーです。system と workflow_call step でも global / project の step 固有指定を拒否し、共通一覧は継承しません。`machine_checks_edit_only` は、その層の共通一覧だけを `edit: true` step に限定し、step 固有の指定は除外しません。legacy の `quality_gates_edit_only` とは独立です。binding の `enforcement`、`max_attempts`、`on_exhausted` は外部定義の default を上書きします。`on_exhausted` の既定は `abort` で、`continue` は未解消の FAIL 証跡を保持したまま上限到達後に継続します。advisory binding に `max_attempts` と `on_exhausted` は指定できません。persona 単位の `machine_checks` はありません。実行・証跡・外部定義 schema は[ワークフロー](workflows.ja.md#外部定義の機械検査machine_checks)を参照してください。
+
+legacy `quality_gates` の文字列は AI への完了指示のままです。`type: command` と `workflow_command_gates.custom_scripts` は後方互換のために維持しますが、新しい機械検査には `machine_checks` を使ってください。
 
 ## workflow の system command input を許可するポリシー
 
@@ -530,8 +644,8 @@ worktree、clone metadata、worktree 内の `.takt/runs` の reports・logs は�
 ```yaml
 manager:
   workflows:
-    - default: 普通の機能追加や不具合の修正。計画からレビューまで一通り行う
-    - simple: 1〜2 ファイルで済む小さな修正。軽い流れで進める
+    - default: 複数の責務や利用経路にまたがり、複数の観点からのレビューや裁定が必要な開発。
+    - simple: 影響範囲が限られ、対象を絞ったテストと一人のレビュアーで確認できる機能追加や修正。
     - takt-default
 ```
 
@@ -670,18 +784,26 @@ Slack の Socket Mode を使うと、公開 URL を用意せずに manager と�
 
 ### 設定して起動する
 
-リポジトリの `.takt/config.yaml` に、会話する1つのチャンネルと、発言・ボタン操作を受け付ける Slack ユーザーを指定します。
+リポジトリの `.takt/config.yaml` に会話と通知に使う1つのチャンネルを指定します。
 
 ```yaml
 manager:
   slack:
     channel_id: C0123ABCD
+```
+
+発言・ボタン操作を受け付ける Slack ユーザーは手元のグローバル設定 `~/.takt/config.yaml` に指定します。
+
+```yaml
+# ~/.takt/config.yaml
+manager:
+  slack:
     allowed_user_ids: [U0AAAAAA]
 ```
 
-`manager.slack` はリポジトリ専用で、グローバルの `~/.takt/config.yaml` には書けません。トークンを `manager.slack` に書くと設定の検証で拒否されます。
+この許可リストは全 manager 共通です。チャンネルの発言、スレッドの返信、`thread_broadcast`、問い合わせボタンのすべてに適用されます。未指定または空配列の場合は誰の発言やボタン操作も受け付けません。`director.slack.allowed_user_ids` とは独立しており、リポジトリ設定から許可ユーザーを増やすことはできません。
 
-リポジトリの `.takt/config.yaml` はバージョン管理して共有する場合があります。`manager.slack.allowed_user_ids` を変更すると、Slack から manager に入力できるユーザーが変わります。daemon を起動する前にリポジトリ設定の変更を確認し、信頼できる設定を使ってください。
+旧設定から移行する場合はリポジトリの `manager.slack.allowed_user_ids` を削除し、同じ値をグローバルの `~/.takt/config.yaml` の `manager.slack.allowed_user_ids` へ移してください。リポジトリに旧キーが残っていると、空配列でも設定エラーになります。`manager.slack.channel_id` はリポジトリ設定に残します。グローバルの `manager.slack` に指定できるのは `allowed_user_ids` だけです。トークンを設定に書くと検証で拒否されます。
 
 Slack 設定と登録済みリポジトリの一覧は daemon の起動時に読み込まれます。許可ユーザーの削除を含む変更を反映するには、`takt daemon stop` を実行してから daemon を起動し直してください。
 
@@ -695,7 +817,19 @@ takt manager
 
 `TAKT_SLACK_APP_TOKEN` は `connections:write` を持つ App-Level Token、`TAKT_SLACK_BOT_TOKEN` はボット用トークンです。daemon は読み取った後に両変数を自身の環境から削除し、provider やツールの子プロセスに渡らないようにします。`takt manager`・`takt director` は必要に応じて専用の daemon を起動します。トークンや Slack 設定を変更した場合は、`takt daemon stop` で停止してから起動し直してください。
 
-Slack や TUI の接続がなく、処理待ちのイベント・待機中のコマンド・監視対象の作業もない場合、daemon は自動終了します。Slack の設定やトークンがなくても、TUI の受付と必要な監視は利用できます。明示的に停止するには `takt daemon stop` を使うか、シグナルを送ります。同じチャンネルを2つのリポジトリが設定すると、両方の Slack を無効にします。起動・停止・診断は `~/.takt/daemon-logs/*.json` に非同期で保存します。
+Slack の受信が動いている間と `takt daemon --resident` で起動した場合は daemon が自動終了しません。`takt daemon stop` または SIGTERM などのシグナルで停止します。Slack の設定やトークンがあるだけでは常駐せず、受信が実際に動いている必要があります。
+
+通常起動では Slack の受信が動いておらず、次のものがすべてなくなると自動終了します。
+
+- TUI の接続と会話接続の初期化処理
+- リモート worker の接続と worker pool で実行中のタスク
+- 処理待ち・実行中のイベント、未完了の待機要求とその結果の配送
+- 対象プロジェクトの未完了のゴール（`status` が `completed` ではなく、`executionStatus` が `aborted` でもないもの）
+- inbox の JSON イベント、`pending`・`running` のタスク、未配送の問い合わせ回答
+
+プロジェクトの確認処理が終わってから条件を再確認します。ゴールを読み取れず終了を確認できない場合も動き続けます。Slack の設定やトークンがなくても、daemon の起動中は TUI と監視を利用できます。常駐起動の使い方は [CLI リファレンス](./cli-reference.ja.md#manager)を参照してください。
+
+同じチャンネルを2つのリポジトリが設定すると、両方の Slack を無効にします。起動・停止・診断は `~/.takt/daemon-logs/*.json` に非同期で保存します。
 
 ### 会話と問い合わせへの回答
 
@@ -725,7 +859,9 @@ director:
 
 manager と同じ Slack App と環境変数 `TAKT_SLACK_APP_TOKEN` / `TAKT_SLACK_BOT_TOKEN` を使います。[Slack App を作る](#slack-app-を作る)に従ってボットを director のチャンネルへ招待し、`takt daemon` を起動するシェルで両変数を設定してください。トークンは設定ファイルに書かず、環境変数で渡します。Slack 設定を変更したら daemon を起動し直してください。
 
-director のチャンネルに許可された人が書いた発言は、manager ではなく director の会話に渡ります。director の返事は元の投稿のスレッドに届きます。`director.slack.allowed_user_ids` にない人の発言は無視します。manager と同じチャンネルを使う場合も、通常の発言は director に渡り、manager の問い合わせボタンの操作には `manager.slack.allowed_user_ids` が適用されます。
+director のチャンネルに許可された人が書いた発言は、manager ではなく director の会話に渡ります。元の投稿のスレッドには受付を知らせ、返事の本文は設定したチャンネルへ新しく投稿します。元の発言へのリンクやメンションは付けません。既存のスレッド内で話しかけた場合も同じです。人宛ての問い合わせは引き続きそのスレッドでやり取りします。`director.slack.allowed_user_ids` にない人の発言は無視します。manager と同じチャンネルを使う場合も、通常の発言は director に渡り、manager の問い合わせボタンの操作には `manager.slack.allowed_user_ids` が適用されます。
+
+director の登録・問い合わせボタンにも `director.slack.allowed_user_ids` が適用されます。リストにない人が「登録する」を押しても登録されません。登録の手順、質問の宛先、Slack の対応範囲は[director の使い方](./director.ja.md)を参照してください。
 
 director は1回のターンで出た新しい知らせを、このチャンネルへの1件の投稿にまとめます。終わった仕事と、マージ承認や未回答の問い合わせなど人に決めてほしいことを知らせます。既存の重複抑止で除かれた知らせは再投稿しません。`director.slack` がなければ、director は Slack に投稿せず、発言も受け付けません。接続には両方のトークン環境変数が必要です。既存の `TAKT_NOTIFY_WEBHOOK` による通知経路は変わりません。
 
@@ -896,7 +1032,15 @@ workflow の `promotion` entry は `runtime.yaml` で選択された target ladd
 
 **GitHub Copilot CLI** は `model` を `copilot --model <model>` にそのまま渡します。省略時は Copilot CLI のデフォルトが使用されます。
 
-**Kiro CLI** は `model` を `kiro-cli chat --model <model>` にそのまま渡します。省略時は Kiro CLI のデフォルトが使用されます。
+**Kiro CLI** は `model` を `kiro-cli chat --model <model>` にそのまま渡します。省略時は Kiro CLI のデフォルトが使用されます。Kiro provider には Kiro CLI 3.5.0 以降が必要です。TAKT は常に V3 エンジンで起動します（`kiro-cli chat --no-interactive --agent-engine v3`）。セッション ID は `sess_<uuid>` 形式です。`provider_options.kiro.mode` で V3 のモード（`default` または `spec`）を選択できます。`provider_options.kiro.agent` の明示指定が優先され、新規セッションでは Kiro 側の `chat.defaultAgent` 設定も `--mode` より優先されます。
+
+**Kiro のワークスペース承認。** 作業ディレクトリを承認する前に、そこにある `.kiro` の hook、agent、MCP サーバーの設定を確認してください。Kiro は非対話実行の起動時に `readonly` でも hook や MCP サーバーのコマンドを実行することがあります。TAKT は起動元の環境変数 `TAKT_KIRO_TRUSTED_WORKSPACES` に登録したディレクトリでだけ Kiro を起動します。絶対パスを JSON 配列で指定します。シンボリックリンクを解決した実パスが必要です。会話とセッションの照会の両方に適用されます。再開できるのは、Kiro が現在の作業ディレクトリの V3 セッションとして返した会話だけです。デーモン経由で使う場合はデーモンを起動する前に設定してください。クローンや worktree は作業先ごとに登録してください。次のコマンドは承認するディレクトリで実行します。[Kiro のワークスペース信頼設定](https://kiro.dev/docs/cli/chat/permissions/#workspace-trust)
+
+```bash
+export TAKT_KIRO_TRUSTED_WORKSPACES="$(node -p "JSON.stringify([require('node:fs').realpathSync.native(process.cwd())])")"
+```
+
+**Kiro CLI の権限。** TAKT は、解決した権限モードを `--trust-tools` に対応させます。`readonly` では読み取りと検索のツールだけを信頼します。`edit` ではファイルの書き込みとシェルのツールも信頼し、`full` では `--trust-all-tools` を渡します。プロバイダーのプロファイルの既定は、すべてのステップで `edit` です。`plan` のように `edit: false` のステップも `edit` で動きます。これらを読み取り専用で動かすには、`provider_profiles.kiro.step_permission_overrides` を設定します(例: `plan: readonly`)。動的な並列、`dynamic_facets`、Companion のプールの選択(selector)の呼び出しには、ステップや persona の `provider_options` が引き継がれません。そのため `provider_options.kiro.agent` は使われず、Kiro の既定の agent とモデルが `readonly` で動きます。指定した agent で動かすには、`takt_providers.selector.provider_options.kiro.agent` を設定します。TAKT は Kiro をヘッドレスで動かすので、ワークスペースの hook が `ask` を返しても承認する人がいません。`readonly` と `edit` ではそのツールの呼び出しは実行されず、モデルには確認に応答がなかったと伝わります。`full` では `--trust-all-tools` によって自動で承認されます。TAKT で使う hook は、最終的な `allow` か `deny` を返すようにしてください。
 
 **Devin CLI** は `model` を `devin acp --model <model>` に渡します（例: `swe-2-max`、`swe-2-high`、`swe-2-medium`）。ACP session はその名前を `model` と `thought_level` の config option に解決し、解決・適用できない名前はデフォルトへフォールバックせずエラーになります。この検証は新規 session のみに適用され、再開 session は作成時のモデルを維持するため、指定された名前の再解決は行いません。省略時はユーザーの Devin config に設定されたデフォルトモデルが使用されます。
 
@@ -908,21 +1052,30 @@ provider: claude-sdk
 model: opus     # すべての step のデフォルトモデル（上書きされない限り）
 ```
 
-### OpenCode v1/v2 の選択
+### OpenCode v2 CLI
 
-OpenCode provider は外部 `opencode` CLI の `serve` を起動し、SDK で専用サーバーへ接続します。API キーだけでは実行できません。既定は v2 で、`@opencode/client` と `@opencode/plugin` 2.2.5 を使います。明示的に v1 を選ぶ場合は `@opencode-ai/sdk` 1.18.28 を使います。検証済み CLI は v1 1.18.2 と v2 2.0.18 で、client/plugin 2.2.5 と v2 CLI 2.0.18 の組み合わせによるサーバー起動と基本的な prompt/tool 呼び出しを確認しています。最低対応版を保証する記載ではありません。選択した世代と CLI の major version が一致しない場合はサーバー起動前にエラーにします。v1 CLI だけを導入している環境では v1 の明示選択が必要です。OpenCode v2 は同名の `opencode` を置き換えるため、自動判定や自動更新は行いません。
-
-```sh
-# 既存 CLI を更新せず v2 を隔離して導入
-npm install --prefix /path/to/opencode-v2 @opencode/cli@2.0.18
-TAKT_OPENCODE_PATH=/path/to/opencode-v2/node_modules/.bin/opencode takt run
-# v1 に戻す場合も、対応するバイナリを明示
-TAKT_OPENCODE_VERSION=v1 TAKT_OPENCODE_PATH=/path/to/opencode-v1 takt run
-```
-
-この 2 変数は TAKT プロセス全体の実行環境を選びます。CI やランチャーにも同じ値を保存してください。`TAKT_OPENCODE_PATH` には CLI のコマンド名またはパスを指定でき、未指定時は `PATH` の `opencode` を使います。世代を切り替えた後は新しい実行を開始してください。
+OpenCode プロバイダーは `opencode serve` で専用サーバーを起動し、SDK で接続します。OpenCode v2 CLI を導入し、`takt install opencode` で SDK を入れてください。CLI 2.0.18 と client/plugin 2.2.5 の組み合わせでサーバーの起動、プロンプトの送信、基本的なツール呼び出しを確認しています。サーバーの起動前に CLI のメジャーバージョンを検査します。実行ファイルは `TAKT_OPENCODE_PATH` で指定できます。既定は `PATH` 上の `opencode` です。実行ファイルを切り替えたら TAKT を起動し直してください。
 
 v2 のツール権限は同梱 plugin で適用します。plugin を利用できない場合は実行前にエラーになります。TAKT が指定したツール一覧と MCP の許可設定が実行に使われます。構造化出力は応答を schema で検証します。
+
+#### manager の担当クローン
+
+OpenCode の manager は担当リポジトリの `.takt/tasks.yaml` に保存された `goal_id`・`branch`・`worktree_path` を、同じリポジトリの保存済みゴールと `.takt/clone-meta/` の branch・clonePath に照合して隔離クローンを読み取り専用で参照します。クローン内の `.takt/runs/<run>` のログやレポートも対象です。完了・失敗したタスクも参照でき、会話中のクローン追加や対応削除は権限判定のたびに反映します。担当を確認できない外部クローンや関係のない外部ディレクトリは許可しません。パスの名前や会話中の手動許可だけでは対象にならず、追加設定も不要です。
+
+ファイルツールによる担当クローンへの編集・新規ファイル作成は拒否します。workspace 内のクローンにもこの制限が優先されます。task 記録を削除した後に残るクローンも対象です。通常の manager 呼び出しでは bash を利用できます。readonly directory を設定した呼び出しでは従来どおり shell ツールを無効にします。通常の workspace ファイルの編集と `/verify` の読み取り専用動作は維持します。`.takt/clone-meta/` の inventory が不明な clone path (`hasUnknownPath`) を報告した場合は fail-closed となり、workspace 直下以外のファイル編集も拒否します。この場合も workspace 直下の通常ファイルは編集できます。クローンで動く run から外部 context を参照する既存の権限も維持します。
+
+この担当判定は OpenCode のファイル・検索ツールと `external_directory` 要求に適用されます。Bash が利用可能な呼び出しでは、shell コマンドによる未担当クローンなどへのアクセスを OS レベルで制限していません。
+
+#### 読み取り専用の外部ディレクトリ
+
+`~/.takt/config.yaml` または project の `.takt/config.yaml` の `provider_options.opencode.readonly_directories` に読み取りを許可する外部ディレクトリを指定すると、manager と workflow の OpenCode 呼び出しで参照できます。値には存在するディレクトリの絶対パスを指定します。それ以外の外部ディレクトリは引き続き拒否され、指定先への書き込みも許可しません。編集可能な workspace と同じパスを指定した場合も、この設定の読み取り専用制限が優先されます。この設定を使う呼び出しでは、許可された外部パスへ shell コマンドで書き込めないよう OpenCode の shell ツールを無効にし、workspace 内のファイル編集は維持します。
+
+```yaml
+provider_options:
+  opencode:
+    readonly_directories:
+      - /path/to/reference
+```
 
 #### OpenCode の Skill
 
@@ -1237,7 +1390,7 @@ provider:
 
 `auto` は組み立て済みのsystem/user指示、構造化出力schema、指示で全文を読む必要があるpolicy/knowledgeを固定量として概算します。本文に含まれるreportは本文として数え、重ねて加算しません。初期の必要量は `ceil((固定量 * 2 + 150000) * 1.2)` です。これはtokenizerによる実測や後続のツール使用量の予測ではありません。ASCIIは4文字で1 token、CJKは1文字で0.75 token、その他の非ASCIIは1文字で0.5 tokenとして概算します。係数は日本語中心のPhase 1観測を参考にした粗い値で、実際のtoken数はモデルと内容で変わります。各段階の実効容量を比較し、収まるならモデルの既定値を維持し、必要に応じて500000と確認済み上限を検討します。同じ容量以下の段階は飛ばします。圧縮を検知すると同じセッションの次回呼び出し・復帰で次の段階へ上げ、完了済み応答はやり直しません。整数指定は固定値として渡し、自動選定や圧縮時昇格を適用しません。
 
-Codexは実効`CODEX_HOME`の`models_cache.json`から、選択モデルの`context_window`、`max_context_window`、`effective_context_window_percent`を読みます。Codexのbase設定と選択された`config_profile`に`model_context_window`があれば、設定の優先順位に従った値を既定容量として扱います。作業ディレクトリ側の設定に同じキーがある場合は、Codexの信頼判定をTAKT側で確定できないため`auto`による上書きを見送ります。この場合も明示的な`initial`を持つobjectは初期値をそのまま渡し、全設定レイヤーの検査後にcacheの上限が確認できればcompaction時に昇格します。設定を読めない場合、custom catalogを指定した場合、モデル情報が欠けている場合は上限も使いません。OpenCode v1/v2のモデルカタログにある`limit.context`は、拡張可能な上限を示しません。現在は確認済みの上限を登録していないため、`auto`は既定値を維持し、モデル情報を調べるための追加サーバーを起動しません。整数指定とobjectの`initial`は両プロバイダーのnative設定へそのまま渡します。objectの`auto_expand: true`は初回の見積による変更をせず、同じセッションのcompaction時だけ確認済みの次段階へ昇格します。上限が不明な場合や`initial`が確認済み上限以上の場合は昇格しません。`auto_expand: false`と省略時は整数指定と同様に固定します。選択値と概算理由は本文を含めずログへ記録します。
+Codexは実効`CODEX_HOME`の`models_cache.json`から、選択モデルの`context_window`、`max_context_window`、`effective_context_window_percent`を読みます。Codexのbase設定と選択された`config_profile`に`model_context_window`があれば、設定の優先順位に従った値を既定容量として扱います。作業ディレクトリ側の設定に同じキーがある場合は、Codexの信頼判定をTAKT側で確定できないため`auto`による上書きを見送ります。この場合も明示的な`initial`を持つobjectは初期値をそのまま渡し、全設定レイヤーの検査後にcacheの上限が確認できればcompaction時に昇格します。設定を読めない場合、custom catalogを指定した場合、モデル情報が欠けている場合は上限も使いません。OpenCode v2 のモデルカタログにある`limit.context`は、拡張可能な上限を示しません。現在は確認済みの上限を登録していないため、`auto`は既定値を維持し、モデル情報を調べるための追加サーバーを起動しません。整数指定とobjectの`initial`は両プロバイダーのnative設定へそのまま渡します。objectの`auto_expand: true`は初回の見積による変更をせず、同じセッションのcompaction時だけ確認済みの次段階へ昇格します。上限が不明な場合や`initial`が確認済み上限以上の場合は昇格しません。`auto_expand: false`と省略時は整数指定と同様に固定します。選択値と概算理由は本文を含めずログへ記録します。
 
 `provider` は継承解決後も必須です。codex、claude、claude-sdk、claude-headless、claude-terminal、copilot、cursor、kiro、pi、deepseek-harness、mock では `model` を省略できます。`extends` で親に model があれば継承し、継承後も model がなければプロバイダーの既定モデルに委ねます。選択されなかった defaults や低優先度の別 profile から model を補完しません。明示的な CLI `--model` または環境変数 `TAKT_MODEL` は優先されます。opencode は例外で、`provider/model` 形式の `model` が必要です。
 
@@ -1434,7 +1587,7 @@ mcp:
 | Provider / 実行経路 | runtime ヘッダ参照への対応 |
 |---|---|
 | Codex（MCP 専用実行を含む。CLI 0.162.1 で確認） | 対応。`Authorization: "Bearer ${env:X}"` は `bearer_token_env_var`、値全体が `${env:X}` のヘッダは `env_http_headers` へ変換 |
-| OpenCode v1 / v2（CLI 1.18.2 / 2.0.18 で確認） | 対応。`OPENCODE_CONFIG_CONTENT` 内の `{env:X}` へ変換。前後の文字列も利用可能 |
+| OpenCode v2（CLI 2.0.18 で確認） | 対応。`OPENCODE_CONFIG_CONTENT` 内の `{env:X}` へ変換。前後の文字列も利用可能 |
 | Claude SDK / Headless / Terminal | TAKT のインライン・ファイル・terminal 経路は未確認のため対象サーバを除外 |
 | Cursor / Copilot / その他の provider | 未確認のため対象サーバを除外 |
 
@@ -1689,7 +1842,7 @@ provider option は対応する `TAKT_PROVIDER_OPTIONS_*` 環境変数でも指�
 | Codex の権限と Skill | `TAKT_PROVIDER_OPTIONS_CODEX_PERMISSION_CONTROL=codex`、`TAKT_PROVIDER_OPTIONS_CODEX_SKILLS_REPO=true`、`TAKT_PROVIDER_OPTIONS_CODEX_SKILLS_USER=true` |
 | Claude の Skill | `TAKT_PROVIDER_OPTIONS_CLAUDE_SKILLS_ENABLED=true` |
 | Claude terminal | `TAKT_PROVIDER_OPTIONS_CLAUDE_TERMINAL_BACKEND=tmux`、`TAKT_PROVIDER_OPTIONS_CLAUDE_TERMINAL_TIMEOUT_MS=900000`、`TAKT_PROVIDER_OPTIONS_CLAUDE_TERMINAL_KEEP_SESSION=false`、`TAKT_PROVIDER_OPTIONS_CLAUDE_TERMINAL_TRANSCRIPT_POLL_INTERVAL_MS=500` |
-| Kiro の agent と effort | `TAKT_PROVIDER_OPTIONS_KIRO_AGENT=planner-agent`、`TAKT_PROVIDER_OPTIONS_KIRO_EFFORT=medium` |
+| Kiro の agent・effort・mode | `TAKT_PROVIDER_OPTIONS_KIRO_AGENT=planner-agent`、`TAKT_PROVIDER_OPTIONS_KIRO_EFFORT=medium`、`TAKT_PROVIDER_OPTIONS_KIRO_MODE=spec` |
 | Pi の推論・リソース | `TAKT_PROVIDER_OPTIONS_PI_THINKING_LEVEL=high`、`TAKT_PROVIDER_OPTIONS_PI_EXTENSIONS='["npm:pi-fff"]'`、`TAKT_PROVIDER_OPTIONS_PI_NO_EXTENSIONS=true`、`TAKT_PROVIDER_OPTIONS_PI_NO_SKILLS=true`、`TAKT_PROVIDER_OPTIONS_PI_NO_PROMPT_TEMPLATES=true`、`TAKT_PROVIDER_OPTIONS_PI_NO_THEMES=true`、`TAKT_PROVIDER_OPTIONS_PI_NO_CONTEXT_FILES=true` |
 | Pi の system prompt | `TAKT_PROVIDER_OPTIONS_PI_SYSTEM_PROMPT_MODE=append` または `replace` |
 
@@ -1801,9 +1954,11 @@ runtime profile または capability preset で設定できます。legacy モ�
 
 Codex の developer instructions には、TAKT が各 turn に渡す現在の担当指示を優先する固定ルールを設定します。担当、persona、フェーズなどの現在の指示は turn の `taktCurrentInstructions` に、作業依頼は `userInstruction` に分けて渡します。現在の担当指示は過去の担当や progress notes より優先されます。利用者の既存の `developer_instructions` 設定はこのルールで上書きしますが、設定ファイルは変更しません。ルールの変更前に作られた workflow session は新しい session key では再開せず、現在の指示から開始します。報告フェーズでは保存済みの作業結果を新しい依頼に含めます。
 
-Codex が Phase 1 で `compacted` event を記録し、同じ session の turn が完了した場合、TAKT は応答が現在の担当ステップを完了したか判定します。判定には MCP ツールを持たない独立した読み取り専用の Codex session を使います。具体的な指摘を伴う REJECT もレビューの完了として扱い、元の応答を返します。担当を見失った場合は作業中の thread を resume し、元の Phase 1 指示と現在の担当・権限を再提示します。判定に失敗した場合や結果が不正な場合は、候補応答を採用せず provider call を失敗にします。
+macOS と Linux では、管理されている Codex が Phase 1 の圧縮済み履歴を rollout に保存すると、TAKT は進行中の turn を中断できます。プロセスの終了を待ち、同じ rollout で中断を確認してから、元の指示と保存済みの progress notes を使ってその thread を再開します。中断との競合で turn が完了した場合や、Windows・カスタム Codex 実行ファイルなどで turn の終了後にしか圧縮を確認できない場合は、応答を判定してから再開の要否を決めます。
 
-復帰 turn でツールを使わず再び compaction が起き、さらに復帰が必要になる状態が3回連続すると失敗を返します。復帰 turn でツールを使うと回数をリセットするため、復帰の累計回数には上限を設けません。progress notes の利用や保存の成否は回数に影響しません。assistant の応答文から compaction を推測することはありません。この event を発行しない provider や復帰に対応しない provider の動作は変わりません。この自動復帰は workflow の `session: compact` とは別の処理です。
+完了判定には MCP ツールを持たない独立した読み取り専用の Codex session を使います。具体的な指摘を伴う REJECT もレビューの完了として扱い、元の応答を返します。担当ステップが未完了なら、作業中の thread に元の Phase 1 指示の全文と現在の権限を渡して再開します。判定に失敗した場合や結果が不正な場合は provider call を失敗にします。
+
+復帰 turn でツールによる進展がなく、再び compaction が起きて復帰が必要になる状態が3回連続すると失敗を返します。成功したツールの新しい出力や適用済みのファイル変更があれば回数をリセットするため、復帰の累計回数には上限を設けません。progress notes の利用や保存の成否は回数に影響しません。assistant の応答文から compaction を推測することはありません。この event を発行しない provider や復帰に対応しない provider の動作は変わりません。この自動復帰は workflow の `session: compact` とは別の処理です。
 
 #### Codex の fast mode (`fast_mode`)
 
@@ -2066,7 +2221,7 @@ others_category_name: "Other Workflows"  # 未分類カテゴリの名前
 - カテゴリ名の下にさらにカテゴリを置けます。
 - `workflows:` に `- 名前: 説明` と書くと選択画面に workflow の説明を表示できます。同じワークフローを複数カテゴリに置く場合は説明を揃えてください。
 - いずれのカテゴリにも列挙されていない workflow は「その他」カテゴリに自動収集されます。`show_others_category: false` で無効化できます。
-- `enable_builtin_workflows: false` ですべてのビルトイン workflow を無効化できます。`disabled_builtins: [name1, name2]` では名前を指定して無効化できます。
+- `enable_builtin_workflows: false` ですべてのビルトイン workflow を無効化できます。`disabled_builtins: [name1, name2]` では名前を指定して無効化できます。`workflow_call` にも効くため、外したビルトインを呼ぶ（例: `call: development-core`）と失敗します。`takt workflow doctor` と実行時のエラーは、呼び出し名・探したパス・ビルトインを外した理由を示します。対象 workflow（`enable_builtin_workflows: false` の場合は、それが呼び出す依存ビルトイン workflow も依存関係に沿って再帰的に）を `.takt/workflows/` へコピーするか、ビルトインを有効に戻してください。
 
 ### カテゴリのリセット
 
@@ -2233,8 +2388,8 @@ fork の除外も `where` より先に適用します。fork を対象にする�
 
 ## manager のゴールと形式仕様
 
-`assistant.formal_spec` は manager のゴール登録案にも適用されます。manager は登録のたびに質問せず、`true` と `"Y/n"` では Quint と Alloy を両方含め、`false` と `"y/N"` では含めません。project が global に優先し、object の各フィールドを独立に解決します。`comments` と `model_check_timeout_seconds` も対話モードと同じ設定を使います。
+Manager と Director の `/make-goal` は、実装ゴールの登録案を Gherkin を中心に作ります。TUI または Slack の登録案で **Quint で検証** を選ぶと、既存の Quint 本文を検査します。Quint がない場合はその案から生成し、検査に成功した同じ本文を新しい版に反映します。登録案を確認し、**登録する** を選ぶと検査した本文が保存され、実行に渡ります。
 
 開発・実装のゴールには、観測可能な振る舞いのうち、解釈を誤ると結果が変わる重要なものを Gherkin で記述します。同じ期待結果を受け入れ条件にも重ねて書きません。Gherkin のキーワードは英語で、説明は日本語にできます。調査・文書・運用など、実装を成果物としないゴールには Gherkin を付けません。
 
-TUI と Slack の manager の会話で `/verify` を入力すると、現在の合意から Quint と Alloy の仕様を生成し、対話モードと同じ検査器で検証します。結果は同じ会話に戻り、manager が診断や反例を解釈します。形式仕様が無効なら利用できない旨を表示します。登録前に自動では検証せず、検証だけではゴールを登録したり、登録案や保存済み仕様を書き換えたりしません。
+Manager の対話で `/verify` を実行すると、`assistant.formal_spec.mode` の既定回答に従って現在の合意から形式仕様を生成し検査します。登録案は変わりません。`comments` と `model_check_timeout_seconds` は対象リポジトリの設定を使用します。

@@ -13,7 +13,7 @@ description: >
 
 nrslib/takt の新しいリリースタグに合わせて、takt-*スキル群を最新バージョンに追従させる。
 
-> **前提 takt バージョン**: v0.77.0
+> **前提 takt バージョン**: v0.80.0
 
 ## パス表記について
 
@@ -284,6 +284,17 @@ chore: update takt-* skills for takt v{バージョン}
 ## 過去の更新履歴
 
 今後の更新時に参照できるよう、主要な変更をここに記録する。
+
+### v0.77.0 → v0.80.0（2026-12-12）
+
+| スキル | 変更内容 |
+|--------|---------|
+| 全スキル | `前提 takt バージョン: v0.80.0` に更新。`v0.80.0` タグの reference snapshot を同期 |
+| j5ik2o-takt-task-builder | TaskRecord の新フィールド追加: `report_cleanup_run_slugs`（レポートクリーンアップ対象 run slug 一覧）、`worker_name`（ワーカー名）、`remote_assignment`（リモート割り当て情報）、`remote_artifacts`（リモート成果物情報）、`assignment_generation`（割り当て生成番号）、`waiting_reason`（待機理由）。`deletion` オブジェクトに `remote_ack`（boolean、任意）サブフィールド追加。`references/task-schema.md` に反映 |
+| j5ik2o-takt-workflow-builder | `machine_checks` 追加（v0.80.0〜 agent step / Team Leader / parallel agent サブステップで指定可能な外部定義機械検査）をビルトイン例・設計判断ガイド・v0.80.0 変更点の3箇所に反映。`quality_gates.type: command` の新フィールド（`run_at`・`covers`・`guidance`）を設計判断ガイドに追記。ビルトイン machine check `ai-antipattern/redundant-optional-call` を記載。`development-core.yaml` の `loop_monitors` 追加を v0.80.0 変更点に記載 |
+| j5ik2o-takt-facet-builder | Policy に `merge-sync-review` を追加。Instruction に `gather-sync-review`・`clarify-specification` を追加。v0.80.0 変更点の注記を追加 |
+| j5ik2o-takt-analyzer | ワークフロー構造分析チェック項目に `machine_checks` 配置チェックを追加（`system`/`workflow_call`/parallel 親/arpeggio への配置は拒否） |
+| j5ik2o-takt-optimizer | ログ形式・最適化パラメータの変更なし。バージョン表記の更新のみ |
 
 ### v0.46.0 → v0.47.0（2026-06-18）
 

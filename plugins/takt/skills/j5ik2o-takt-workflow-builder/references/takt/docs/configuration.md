@@ -9,6 +9,8 @@ For phase-level usage events and analysis, see the [Observability Guide](./obser
 
 Configure TAKT defaults in `~/.takt/config.yaml`. This file is created automatically on first run. All fields are optional.
 
+The daemon accepts symbolic links to regular files for both the global `config.yaml` and the project's `.takt/config.yaml`, including files managed by home-manager or GNU Stow. The target must be a regular file no larger than 256 KiB. Broken links and invalid targets cause an error; an absent configuration file uses the defaults. This support is limited to configuration files and does not apply to other private daemon files.
+
 If the global configuration directory and the current project's `.takt/` point to the same place, TAKT exits with an error at startup. If they overlap in your home directory or through a symbolic link, set `TAKT_CONFIG_DIR` to a different directory.
 
 ```yaml
@@ -161,8 +163,10 @@ Dynamic parallel and `dynamic_facets` selectors use read-only mode with only `Re
 #   custom_merge_files: false            # Allow external merge files (default: false)
 # workflow_runtime_prepare:              # Runtime prepare policy
 #   custom_scripts: false                # Allow custom scripts (default: false; builtin presets always allowed)
-# workflow_command_gates:                # Workflow YAML command quality gate policy
+# workflow_command_gates:                # Legacy command quality gate policy
 #   custom_scripts: false                # Allow command gates from workflow YAML (default: false)
+# workflow_machine_checks:               # Custom command machine check policy
+#   custom_scripts: false                # Allow global/project command executors (default: false)
 # workflow_system_commands:             # Workflow system command input policy
 #   custom_scripts: false
 # sync_conflict_resolver:                # Sync conflict resolver policy
@@ -193,7 +197,8 @@ Dynamic parallel and `dynamic_facets` selectors use read-only mode with only `Re
 |-------|------|---------|-------------|
 | `language` | `"en"` \| `"ja"` | `"en"` | UI language |
 | `director.slack.channel_id` | string | - | Director Slack channel. Global-only; see [Slack conversations with director](#slack-conversations-with-director). |
-| `director.slack.allowed_user_ids` | string[] | - | Users allowed to send messages to director from Slack. Required when `director.slack` is configured; an empty list accepts no users. |
+| `director.slack.allowed_user_ids` | string[] | - | Users allowed to send messages to director and use its registration and inquiry buttons on Slack. Required when `director.slack` is configured; an empty list accepts no users' messages or actions. |
+| `manager.slack.allowed_user_ids` | string[] | - | Global Slack allowlist shared by all managers. Omitted or empty lists reject all messages and button actions. Keep `channel_id` in repository configuration. |
 | `logging.level` | `"debug"` \| `"info"` \| `"warn"` \| `"error"` | `"info"` | Log level |
 | `logging.trace` | boolean | `false` | Enable trace-level logging (suppresses high-frequency debug noise) |
 | `logging.debug` | boolean | `false` | Enable debug logging (`debug.log` + `prompts.jsonl`) |
@@ -205,10 +210,10 @@ Dynamic parallel and `dynamic_facets` selectors use read-only mode with only `Re
 | `prevent_sleep` | boolean | `false` | Prevent macOS idle sleep (caffeinate) |
 | `notification_sound` | boolean | `true` | Enable notification sounds |
 | `notification_sound_events` | object | - | Per-event notification sound toggles |
-| `concurrency` | number (1-10) | `1` | Parallel task count for `takt run` / `takt watch` |
+| `concurrency` | number (1-10) | `1` | Parallel task count for `takt run` / `takt watch`; per-project limit for daemon goal tasks |
 | `task_poll_interval_ms` | number (100-5000) | `500` | Polling interval for new tasks (`takt run` / `takt watch`) |
 | `interactive_preview_steps` | number (0-10) | `3` | Step previews in interactive mode |
-| `assistant.formal_spec` | boolean \| `"Y/n"` \| `"y/N"` \| object | mode `"y/N"`, comments `true` | Adds Alloy/Quint guidance and expresses requirements in both notations. The structured form accepts independent `mode`, `comments`, and `model_check_timeout_seconds` fields; `comments: false` removes only the natural-language meaning-comment instruction and does not reduce formal specification coverage, requirement coverage, or syntax/correctness guidance. `model_check_timeout_seconds` is the limit in seconds for `quint verify` and the Alloy Analyzer during `/verify` (an integer from 1 to 86,400, default 900); the 60-second limit for `parse`/`typecheck`/`run` is unchanged. Project and global object fields are resolved independently, with project values taking precedence. `true` and `false` are used without prompting; on a TTY, `"Y/n"` and `"y/N"` ask once per conversation session with Yes or No as the default; without a TTY, the default answer is used without consuming standard input. Gherkin guidance applies only to development and implementation tasks. The manager also uses this setting without prompting: `true`/`"Y/n"` include both notations, and `false`/`"y/N"` omit them. `/verify` is also available in manager conversations in TUI and Slack. |
+| `assistant.formal_spec` | boolean \| `"Y/n"` \| `"y/N"` \| object | mode `"y/N"`, comments `true` | Adds Alloy/Quint guidance and expresses requirements in both notations. The structured form accepts independent `mode`, `comments`, and `model_check_timeout_seconds` fields; `comments: false` removes only the natural-language meaning-comment instruction and does not reduce formal specification coverage, requirement coverage, or syntax/correctness guidance. `model_check_timeout_seconds` is the limit in seconds for `quint verify` and the Alloy Analyzer during `/verify` (an integer from 1 to 86,400, default 900); the 60-second limit for `parse`/`typecheck`/`run` is unchanged. Project and global object fields are resolved independently, with project values taking precedence. `true` and `false` are used without prompting; on a TTY, `"Y/n"` and `"y/N"` ask once per conversation session with Yes or No as the default; without a TTY, the default answer is used without consuming standard input. Gherkin guidance applies only to development and implementation tasks. Manager uses this mode for `/verify`, using the configured default without prompting. In Manager and Director, choose Verify with Quint on a proposal to check it. |
 | `auto_requeue_max_attempts` | non-negative integer | `0` | Maximum automatic requeue attempts for failed workflow tasks during `takt run` / `takt watch`; `0` disables automatic requeue |
 | `ignore_exceed` | boolean | `false` | Configures iteration-limit bypass for `takt run` and `takt watch`; a CLI `--ignore-exceed` flag takes precedence when specified |
 | `sync_project_local_takt_on_retry` | boolean | `true` | Sync the root project-local `.takt` into a reused worktree before selecting a retry position or checking SDKs. Synced files remain if SDK installation is declined or the selection is cancelled. Set `false` to keep the worktree copy. |
@@ -257,13 +262,88 @@ Dynamic parallel and `dynamic_facets` selectors use read-only mode with only `Re
 | `workflow_mcp_servers` | object | all `false` | MCP server transport policy (`stdio`, `sse`, `http` toggles) |
 | `workflow_arpeggio` | object | all `false` | Arpeggio custom code policy (`custom_data_source_modules`, `custom_merge_inline_js`, `custom_merge_files`) |
 | `workflow_runtime_prepare` | object | `{ custom_scripts: false }` | Runtime prepare policy (builtin presets always allowed) |
-| `workflow_command_gates` | object | `{ custom_scripts: false }` | Workflow YAML command quality gate policy |
+| `workflow_command_gates` | object | `{ custom_scripts: false }` | Legacy workflow YAML command quality gate policy |
+| `workflow_machine_checks` | object | `{ custom_scripts: false }` | Global/project custom command machine check policy; independent of legacy command gates |
 | `workflow_system_commands` | object | `{ custom_scripts: false }` | Workflow system command input policy |
-| `workflow_overrides` | object | - | Workflow-level overrides: top-level / per-step / per-persona `quality_gates` (AI directives or `type: command` gates) and `quality_gates_edit_only` |
+| `workflow_overrides` | object | - | Top-level / per-step / per-persona legacy `quality_gates`, plus top-level / per-step `machine_checks`, `quality_gates_edit_only`, and `machine_checks_edit_only` |
 | `sync_conflict_resolver` | object | `{ auto_approve_tools: false }` | Sync conflict resolver policy |
 | `observability` | object | disabled | Opt-in OpenTelemetry foundation. `enabled` initializes the SDK, `monitor` writes workflow metrics to `.takt/runs/<run>/monitor.json`, `session_log_exporter` writes a shadow session log from spans, and `usage_events_phase` writes phase-level usage events to `.takt/runs/<run>/logs/<session>-usage-events.phase.jsonl`. With `enabled: true` and `OTEL_EXPORTER_OTLP_ENDPOINT`, TAKT also sends spans and metrics through OTLP using standard `OTEL_EXPORTER_OTLP_*` environment variables; TAKT does not add an OTLP config key. |
 
 Codex, Claude SDK, claude-headless, and Copilot retry transient HTTP 429 failures with the same provider up to eight times, waiting 1, 2, 4, 8, 16, 30, 30, and 30 seconds. Codex, Claude SDK, claude-headless, Copilot, and OpenCode do not automatically retry a 429 after observing a tool execution event, so workspace operations are not repeated. OpenCode shares its attempt budget with other transient failures and retries up to twice (three attempts total), waiting 250ms and 500ms. A successful retry completes normally. Explicit usage, credit, or spend-cap exhaustion proceeds immediately to `rate_limit_fallback.switch_chain`; persistent throttling proceeds there after the retry budget is consumed. Exhaustion takes precedence when both occur in the same failure. A Copilot `session.error` reporting monthly quota exhaustion (`statusCode` 402, `errorType: quota`, or `errorCode: quota_exceeded`) is also treated as exhaustion and proceeds immediately to `rate_limit_fallback.switch_chain` without retrying. Without a fallback provider, execution aborts as before. There are no retry configuration keys, and existing retry conditions for other failures remain unchanged.
+
+## daemon worker pool
+
+### Manager GitHub accounts
+
+`daemon.manager_github_accounts` maps Manager IDs to gh usernames. Use `takt_list_managers` to read each ID and its current `githubAccount`.
+
+```yaml
+daemon:
+  manager_github_accounts:
+    manager-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: nrslib
+```
+
+Replace the key with the actual Manager ID.
+
+The `githubAccount: "nrslib"` option on `takt_add_manager`, direct configuration edits, and Director's `takt_set_manager_github_account` tool (`managerId`, `githubAccount`) share this storage. Set `githubAccount: null` in the tool or remove the ID from the mapping to clear it. A workspace Manager uses one account across all its repositories.
+
+Changes and removals apply to subsequent operations in the same daemon. An unassigned Manager uses the daemon's `GH_TOKEN`, then `GITHUB_TOKEN`, and then gh's selected keyring account. For an assigned Manager, TAKT runs `gh auth token --hostname github.com --user <name>` and passes the token only through the operation's child environment. Retrieval failure stops the operation without falling back to another account and reports the username with `gh auth login --hostname github.com` recovery guidance. TAKT does not log in for you.
+
+Assigned operations also translate github.com SSH URLs to HTTPS in their execution environment and authenticate through gh's credential helper. Saved remote URLs remain unchanged.
+
+Only usernames are saved. Tokens are excluded from configuration, repository `.takt`, logs, notifications, and `.takt/.runtime/env.sh`. This setting covers local execution on github.com; remote worker `credentials.gh` remains separate.
+
+### Worker configuration
+
+`daemon` is available only in global `~/.takt/config.yaml`, or `config.yaml` under `TAKT_CONFIG_DIR` when set. Do not place it in project configuration. See the [worker pool guide](./worker-pool.md) for deployment steps.
+
+```yaml
+daemon:
+  builtin_worker:
+    concurrency: 1
+  remote_worker:
+    host: 127.0.0.1
+    port: 54322
+    credentials:
+      git: ${WORKER_GIT_TOKEN}
+      gh: ${WORKER_GH_TOKEN}
+      providers:
+        openai: ${WORKER_OPENAI_KEY}
+```
+
+| Field | Values and behavior |
+|-------|---------------------|
+| `daemon.builtin_worker.concurrency` | Nonnegative safe integer. Shared builtin worker limit across all projects. If omitted, no shared limit is imposed; each project's `concurrency` applies. A value of 0 disables builtin execution |
+| `daemon.remote_worker.host` | Listening address; required when `remote_worker` is configured |
+| `daemon.remote_worker.port` | Required integer from 0 to 65535. A value of 0 lets the OS choose an available port; a fixed front end normally uses a fixed port |
+| `daemon.remote_worker.credentials.git` | Environment reference for a Git token, used by the task subprocess's Git credential helper |
+| `daemon.remote_worker.credentials.gh` | Environment reference for a gh token, delivered as `GH_TOKEN` and `GITHUB_TOKEN` in the task subprocess |
+| `daemon.remote_worker.credentials.providers` | Environment references for provider credentials listed below |
+
+Omitting `remote_worker` disables the network listener. An explicit builtin limit never overrides the project's `concurrency` limit. PR merge tasks and tasks without origin run only on builtin and cannot progress with a builtin limit of 0. Inspect registered worker names and limits with `takt worker list` on the daemon machine; manage registrations through the [worker CLI](./cli-reference.md#worker). There is no YAML setting for editing the registration list directly.
+
+When `port: 0` is used, find the actual listening port in the startup info record's `message` in `~/.takt/daemon-logs/*.json`. If `TAKT_CONFIG_DIR` is set, look in `$TAKT_CONFIG_DIR/daemon-logs/*.json` instead. Match the PID in `Daemon started (12345), worker port: 49152` to the current daemon's PID. Manual startup (`takt daemon --resident`) and automatic startup both write this record. Combine the listening host and the recorded port to form the worker URL; for example, host `127.0.0.1` and port `49152` give `http://127.0.0.1:49152`. Worker URLs outside localhost require HTTPS. With a reverse proxy, use its public HTTPS URL for workers and forward it to the daemon's internal listening host and port; the public port can differ from the recorded port.
+
+Credential values accept only `${ENV_NAME}` references, not plaintext secrets. References resolve in the daemon's environment. Empty, unset, or larger-than-8192-byte values cause delivery to fail. Unconfigured environment variables are not automatically distributed.
+
+| `providers` key | Task subprocess variable |
+|-----------------|--------------------------|
+| `anthropic` | `ANTHROPIC_API_KEY` |
+| `openai` | `OPENAI_API_KEY` |
+| `gemini` | `GEMINI_API_KEY` |
+| `google` | `GOOGLE_API_KEY` |
+| `groq` | `GROQ_API_KEY` |
+| `openrouter` | `OPENROUTER_API_KEY` |
+| `copilot` | `COPILOT_GITHUB_TOKEN` |
+| `kiro` | `KIRO_API_KEY` |
+| `opencode` | `OPENCODE_API_KEY` |
+| `cursor` | `CURSOR_API_KEY` |
+
+Delivered values overlay each task subprocess's environment and apply to the corresponding TAKT provider credential settings. Explicitly delivered values take precedence over existing worker credentials; undistributed entries use existing worker authentication. The worker process and other concurrent tasks' environments are unchanged. The connection token is separate from task authentication and is not passed to task subprocesses. Git tokens are not embedded in origin URLs or saved Git configuration; the helper uses them for requests matching the assigned origin's protocol and host.
+
+For MCP servers used by remote tasks, specify authentication values as environment variable references such as `${MCP_TOKEN}` and set the referenced variables on the worker. HTTP and SSE authentication headers also accept `${env:MCP_TOKEN}`. The daemon rejects hard-coded MCP authentication values before saving the remote task input.
+
+Daemon settings are read at startup. After changing them, stop with `takt daemon stop` and start again. For source environment variable changes, update the service environment and restart as well. Removing a registration does not revoke distributed Git tokens; revoke them on GitHub when necessary.
 
 ## Caccia Review Loop
 
@@ -336,6 +416,7 @@ ignore_exceed: false          # Applies to takt run and takt watch like --ignore
 #   kiro:
 #     agent: my-default-agent
 #     effort: medium
+#     mode: spec          # Kiro CLI V3 agent mode: default or spec (ignored while agent is set, as in this example)
 #   pi:
 #     extensions: [npm:pi-fff]
 #     no_skills: true
@@ -415,12 +496,12 @@ The project's `.takt/config.yaml` can override many global settings, including `
 | `auto_pr` | boolean | - | Auto-create PR after worktree execution |
 | `caccia` | object | disabled | CodeRabbit review-loop settings; see [Caccia Review Loop](#caccia-review-loop) |
 | `draft_pr` | boolean | `false` (from global) | Create the auto-created PR as a draft |
-| `concurrency` | number (1-10) | `1` (from global) | Parallel task count for `takt run` / `takt watch` |
+| `concurrency` | number (1-10) | `1` (from global) | Parallel task count for `takt run` / `takt watch`; this project's limit for daemon goal tasks |
 | `auto_requeue_max_attempts` | non-negative integer | `0` (from global/default) | Maximum automatic requeue attempts for failed workflow tasks during `takt run` / `takt watch`; `0` disables automatic requeue |
 | `ignore_exceed` | boolean | `false` (from global/default) | Configures iteration-limit bypass for `takt run` and `takt watch`; a CLI `--ignore-exceed` flag takes precedence when specified |
 | `base_branch` | string | - | Base branch for clone creation (overrides global, default: remote default branch) |
 | `assistant.init_files` | string[] | - | Project-only interactive assistant initial context files. Paths must be relative to the project root; absolute paths, paths resolving outside the project root, and sensitive file patterns such as `.env*`, `.npmrc`, `.pypirc`, `.netrc`, `*.pem`, `*.key`, and `.git/**` are rejected. Missing paths, directories, and unreadable files fail with a clear error. At most 16 files are allowed; each file is limited to 256 KiB and the combined content is limited to 1 MiB. When unset or empty, TAKT does not auto-discover `CLAUDE.md`, `AGENT.md`, `AGENTS.md`, `TAKT.md`, or other files. This is separate from `takt_providers.assistant`, which only controls the assistant provider/model. |
-| `assistant.formal_spec` | boolean \| `"Y/n"` \| `"y/N"` \| object | mode `"y/N"`, comments `true` (from global/default) | Project override for Alloy/Quint guidance that expresses requirements in both notations. The structured form accepts independent `mode`, `comments`, and `model_check_timeout_seconds` fields; `comments: false` removes only the natural-language meaning-comment instruction while retaining formal specification amount, requirement coverage, and syntax/correctness guidance. Project and global object fields resolve independently, with project values taking precedence; omitted fields fall through to the lower layer or defaults. Answers to `"Y/n"` or `"y/N"` prompts are session-local and are resolved again when a conversation is resumed; ACP and non-TTY execution never prompt and use the configured default answer. Gherkin guidance applies only to development and implementation tasks. The deprecated `assistant.gherkin` key produces a warning and is ignored without conversion, persistence, or file modification. The manager also uses this setting without prompting: `true`/`"Y/n"` include both notations, and `false`/`"y/N"` omit them. `/verify` is also available in manager conversations in TUI and Slack. |
+| `assistant.formal_spec` | boolean \| `"Y/n"` \| `"y/N"` \| object | mode `"y/N"`, comments `true` (from global/default) | Project override for Alloy/Quint guidance that expresses requirements in both notations. The structured form accepts independent `mode`, `comments`, and `model_check_timeout_seconds` fields; `comments: false` removes only the natural-language meaning-comment instruction while retaining formal specification amount, requirement coverage, and syntax/correctness guidance. Project and global object fields resolve independently, with project values taking precedence; omitted fields fall through to the lower layer or defaults. Answers to `"Y/n"` or `"y/N"` prompts are session-local and are resolved again when a conversation is resumed; ACP and non-TTY execution never prompt and use the configured default answer. Gherkin guidance applies only to development and implementation tasks. The deprecated `assistant.gherkin` key produces a warning and is ignored without conversion, persistence, or file modification. Manager uses this mode for `/verify`, using the configured default without prompting. In Manager and Director, choose Verify with Quint on a proposal to check it. |
 | `provider_options` | object | - | Provider-specific options |
 | `provider_profiles` | object | - | Provider-specific permission profiles |
 | `vcs_provider` | `"github"` \| `"gitlab"` | auto-detect | VCS provider (overrides global and auto-detection) |
@@ -428,7 +509,8 @@ The project's `.takt/config.yaml` can override many global settings, including `
 | `workflow_mcp_servers` | object | - | MCP server transport policy (overrides global) |
 | `workflow_arpeggio` | object | - | Arpeggio custom code policy (overrides global) |
 | `workflow_runtime_prepare` | object | - | Runtime prepare policy (overrides global) |
-| `workflow_command_gates` | object | - | Workflow YAML command quality gate policy (overrides global) |
+| `workflow_command_gates` | object | - | Legacy workflow YAML command quality gate policy (overrides global) |
+| `workflow_machine_checks` | object | - | Global/project custom command machine check policy (an explicit project value overrides global) |
 | `workflow_system_commands` | object | - | Workflow system command input policy |
 | `sync_conflict_resolver` | object | - | Sync conflict resolver policy (overrides global) |
 | `observability` | object | - | Project-level OpenTelemetry opt-in override. `enabled` initializes the SDK, `monitor` writes workflow metrics to `.takt/runs/<run>/monitor.json`, `session_log_exporter` writes a shadow session log from spans, and `usage_events_phase` writes phase-level usage events to `.takt/runs/<run>/logs/<session>-usage-events.phase.jsonl`. With `enabled: true` and `OTEL_EXPORTER_OTLP_ENDPOINT`, TAKT also sends spans and metrics through OTLP using standard `OTEL_EXPORTER_OTLP_*` environment variables; TAKT does not add an OTLP config key. |
@@ -474,6 +556,38 @@ If memory is limited, lower the heap limit or set concurrency to 1. Use these TA
 Failed, errored, or timed-out verification retains specifications and logs under `.takt/runs/verify-*/` and reports the directory in the result message. Retained directories are excluded from automatic cleanup; remove them manually when no longer needed. Successful verification artifacts are deleted after result interpretation.
 
 If writing the retention marker fails, TAKT moves the ownership marker to the retention marker and reports the directory and write error. If the move also fails, TAKT leaves the ownership marker in place and reports that retention could not be confirmed, together with the directory and both errors. The remaining ownership marker protects the directory from automatic cleanup even after the owner Node process exits. Copy any needed artifacts manually.
+
+## Machine check policy and overrides
+
+Custom command executors defined under global `~/.takt/checks/` or project `.takt/checks/` are disabled by default. Enable them independently of legacy command gates in either global or project config:
+
+```yaml
+workflow_machine_checks:
+  custom_scripts: true
+```
+
+An explicit project value, including `false`, overrides global. `TAKT_WORKFLOW_MACHINE_CHECKS_CUSTOM_SCRIPTS=true|false` overrides file values; the root object also accepts `TAKT_WORKFLOW_MACHINE_CHECKS={"custom_scripts":true}`. Referencing a global or project custom command without permission fails during workflow loading, including when the reference came from a step fragment or config override. Builtin checks do not need this permission. Relative executable paths and relative `cwd` resolve from the runtime ProjectRoot, so a global definition can reuse `./scripts/...` independently in each project. Executable paths and `cwd` can also point outside ProjectRoot.
+
+Both `~/.takt/config.yaml` and project `.takt/config.yaml` accept shared and step-specific checks. This example assumes you have defined `project/lint` and `project/existing-script` under `.takt/checks/project/` and enabled custom scripts.
+
+```yaml
+workflow_overrides:
+  machine_checks:
+    - uses: project/lint
+      enforcement: required
+      max_attempts: 3
+      on_exhausted: abort
+  machine_checks_edit_only: true
+  steps:
+    implement:
+      machine_checks:
+        - uses: project/existing-script
+          enforcement: advisory
+```
+
+The merge is additive in this order: global shared, global step, project shared, project step, step fragment, workflow step. Reusing the same `uses` ID at any two layers is a load-time duplicate error rather than a silent deduplication. Shared lists are inherited only by supported agent steps, including parallel children; parallel and arpeggio parents do not inherit them. Direct workflow declarations and step-specific entries on those unsupported parents remain errors. System and workflow-call steps likewise reject global or project step-specific entries and never inherit shared lists. `machine_checks_edit_only` filters only that layer's shared list to `edit: true` steps and does not disable step-specific entries. It is independent of legacy `quality_gates_edit_only`. A binding's `enforcement`, `max_attempts`, and `on_exhausted` override the external definition defaults. `on_exhausted` defaults to `abort`; `continue` preserves unresolved FAIL evidence and proceeds after the attempt limit. Advisory bindings reject `max_attempts` and `on_exhausted`. There is no persona-level `machine_checks` axis. See [Workflows](workflows.md#external-machine-checks-machine_checks) for execution, evidence, and external definition schemas.
+
+Legacy `quality_gates` string entries remain AI completion directives. Their `type: command` entries and `workflow_command_gates.custom_scripts` are retained for backward compatibility; use `machine_checks` for new machine verification.
 
 ## Workflow system command input policy
 
@@ -534,8 +648,8 @@ Set `manager.workflows` in global `~/.takt/config.yaml` or project `.takt/config
 ```yaml
 manager:
   workflows:
-    - default: Regular features and bug fixes, covering planning through review.
-    - simple: Small changes in one or two files, using a lightweight workflow.
+    - default: Development across responsibilities or user flows that needs multiple review perspectives or adjudication.
+    - simple: Features and fixes with bounded impact that focused tests and one reviewer can cover.
     - takt-default
 ```
 
@@ -677,18 +791,26 @@ Use Slack Socket Mode to talk to manager without exposing a public URL. Conversa
 
 ### Configure and start
 
-In the repository's `.takt/config.yaml`, choose one channel and list the Slack users allowed to send messages and use buttons:
+In the repository's `.takt/config.yaml`, choose one channel for conversations and notifications:
 
 ```yaml
 manager:
   slack:
     channel_id: C0123ABCD
+```
+
+List the Slack users allowed to send messages and use buttons in your local global configuration, `~/.takt/config.yaml`:
+
+```yaml
+# ~/.takt/config.yaml
+manager:
+  slack:
     allowed_user_ids: [U0AAAAAA]
 ```
 
-`manager.slack` is available only in repository configuration, not global `~/.takt/config.yaml`. Do not put tokens under `manager.slack`: configuration validation rejects token fields.
+One allowlist applies to all managers and to channel messages, thread replies, `thread_broadcast`, and inquiry buttons. An omitted or empty allowlist rejects every user's messages and button actions. It is independent of `director.slack.allowed_user_ids`; repository configuration cannot add allowed users.
 
-The repository's `.takt/config.yaml` may be version-controlled and shared. Changes to `manager.slack.allowed_user_ids` change which Slack users can send input to manager. Before starting the daemon, review changes to the repository configuration and use only settings you trust.
+To migrate, remove `manager.slack.allowed_user_ids` from the repository configuration and put the same value under `manager.slack.allowed_user_ids` in global `~/.takt/config.yaml`. The old repository key causes a configuration error even when its value is an empty array. Keep `manager.slack.channel_id` in repository configuration. Global `manager.slack` accepts only `allowed_user_ids`. Configuration validation rejects token fields.
 
 Slack settings and the registered repository list are loaded when the daemon starts. After changing them, run `takt daemon stop` and start the daemon again to apply the changes, including removal of allowed users.
 
@@ -702,7 +824,19 @@ takt manager
 
 `TAKT_SLACK_APP_TOKEN` is the App-Level Token with `connections:write`; `TAKT_SLACK_BOT_TOKEN` is the bot token. After reading them, the daemon removes both variables from its environment so provider and tool subprocesses do not inherit them. `takt manager` and `takt director` start the dedicated daemon when needed. After changing tokens or Slack settings, stop it with `takt daemon stop` and start it again.
 
-The daemon exits automatically when there are no Slack or TUI connections, pending events, waiting commands, or work to monitor. TUI admission and necessary observation are available without Slack configuration or tokens. To stop the daemon explicitly, use `takt daemon stop` or send a signal. If two repositories configure the same channel, Slack is disabled for both. Startup, shutdown, and diagnostics are saved asynchronously under `~/.takt/daemon-logs/*.json`.
+The daemon does not exit automatically while Slack reception is active or when started with `takt daemon --resident`. Stop it with `takt daemon stop` or a signal such as SIGTERM. Slack configuration or tokens alone do not keep it running; reception must actually be active.
+
+With an ordinary startup and no active Slack reception, the daemon exits automatically once all of the following are absent:
+
+- TUI connections and conversation connections being initialized
+- Remote worker connections and tasks running in the worker pool
+- Pending or running events, unfinished wait requests, and delivery of their results
+- Unfinished goals in the monitored projects: goals whose `status` is not `completed` and whose `executionStatus` is not `aborted`
+- Inbox JSON events, `pending` or `running` tasks, and undelivered inquiry answers
+
+The daemon waits for project inspection to finish and checks the conditions again. It also stays running when a goal cannot be read and its completion cannot be confirmed. TUI admission and observation are available while the daemon is running, even without Slack configuration or tokens. See the [CLI reference](./cli-reference.md#manager) for resident startup.
+
+If two repositories configure the same channel, Slack is disabled for both. Startup, shutdown, and diagnostics are saved asynchronously under `~/.takt/daemon-logs/*.json`.
 
 ### Conversations and inquiries
 
@@ -732,7 +866,9 @@ director:
 
 Use the same Slack App and `TAKT_SLACK_APP_TOKEN` / `TAKT_SLACK_BOT_TOKEN` environment variables as manager. Follow [Create the Slack App](#create-the-slack-app), invite the bot to the director channel, and set both variables in the shell that starts `takt daemon`. Tokens belong in environment variables, not configuration files. Restart the daemon after changing Slack settings.
 
-Messages from permitted users in the director channel go to the director conversation, not manager. Director replies in the original post's thread. Messages from users outside `director.slack.allowed_user_ids` are ignored. If manager uses the same channel, ordinary messages still go to director; manager inquiry buttons use `manager.slack.allowed_user_ids`.
+Messages from permitted users in the director channel go to the director conversation, not manager. Director acknowledges each message in its original thread and posts the reply body as a new message in the configured channel, without a link to the original message or a mention of its author. This also applies to messages sent within an existing thread. Human inquiries continue in their own threads. Messages from users outside `director.slack.allowed_user_ids` are ignored. If manager uses the same channel, ordinary messages still go to director; manager inquiry buttons use `manager.slack.allowed_user_ids`.
+
+Director registration and inquiry buttons also use `director.slack.allowed_user_ids`. Clicking “Register goal” outside that list does not register a goal. See [Using director](./director.md) for the registration procedure, question routing, and supported Slack features.
 
 Director groups new notices from one turn into one post in this channel, covering completed work and decisions needed from a person, such as merge approval and unanswered inquiries. Notices suppressed by the existing duplicate check are not posted again. Without `director.slack`, director neither posts to nor accepts messages from Slack. Both token variables are required to connect. This does not change the existing `TAKT_NOTIFY_WEBHOOK` notification path.
 
@@ -901,7 +1037,15 @@ In runtime mode, select the provider and model in `runtime.yaml`; CLI and enviro
 
 **GitHub Copilot CLI** forwards `model` directly to `copilot --model <model>`. If omitted, Copilot CLI default is used.
 
-**Kiro CLI** forwards `model` directly to `kiro-cli chat --model <model>`. If omitted, Kiro CLI default is used.
+**Kiro CLI** forwards `model` directly to `kiro-cli chat --model <model>`. If omitted, Kiro CLI default is used. The Kiro provider requires Kiro CLI 3.5.0 or later. TAKT always runs the V3 engine (`kiro-cli chat --no-interactive --agent-engine v3`), and sessions use the `sess_<uuid>` V3 identifiers. `provider_options.kiro.mode` selects the V3 mode (`default` or `spec`); an explicit `provider_options.kiro.agent` takes precedence, and for new sessions a `chat.defaultAgent` configured in Kiro also wins over `--mode`.
+
+**Kiro workspace approval.** Review the workspace’s `.kiro` hooks, agents, and MCP configuration before approving it. Kiro can execute hooks and MCP commands at startup in headless mode, including with `readonly`. TAKT requires the exact physical path of the working directory in `TAKT_KIRO_TRUSTED_WORKSPACES`, a JSON array of absolute paths set in the environment that launches TAKT. This applies to both turns and session lookup. To resume a session, Kiro must list it as a V3 session in the current workspace. Set the variable before starting the daemon if you run through it. Each clone and worktree needs its own entry. Run this in the approved directory before starting TAKT. [Kiro workspace trust](https://kiro.dev/docs/cli/chat/permissions/#workspace-trust)
+
+```bash
+export TAKT_KIRO_TRUSTED_WORKSPACES="$(node -p "JSON.stringify([require('node:fs').realpathSync.native(process.cwd())])")"
+```
+
+**Kiro CLI permissions.** TAKT maps the resolved permission mode to `--trust-tools`. `readonly` trusts only the read and search tools. `edit` also trusts the file-write and shell tools. `full` passes `--trust-all-tools`. The provider profiles default every step to `edit`, including steps declared with `edit: false` such as `plan`. To run those steps read-only, set `provider_profiles.kiro.step_permission_overrides` (for example `plan: readonly`). Selector calls for dynamic parallel, `dynamic_facets`, and Companion pools do not inherit step or persona `provider_options`, so `provider_options.kiro.agent` does not apply to them. Without an agent they run under Kiro's default agent and model in `readonly` mode. To launch them with your agent, set `takt_providers.selector.provider_options.kiro.agent`. TAKT runs Kiro headless, so when a workspace hook answers `ask`, nobody can approve it. In `readonly` and `edit` mode the tool call does not run, and the model is told the confirmation got no answer. In `full` mode `--trust-all-tools` approves the request automatically. Make hooks for TAKT return a final `allow` or `deny`.
 
 **Devin CLI** passes `model` to `devin acp --model <model>` (for example `swe-2-max`, `swe-2-high`, `swe-2-medium`); the ACP session resolves the name into its `model` and `thought_level` options, and a name that cannot be resolved or applied fails fast instead of silently falling back. This validation applies to new sessions; a resumed session keeps the model it was created with and does not re-resolve the requested name. If omitted, the default model configured in the user's Devin config is used.
 
@@ -918,21 +1062,30 @@ Workflow `promotion` entries only advance the target ladder selected in
 condition fields. `capabilities` remains the workflow-level way to request
 tool, network, sandbox, or skill abilities without choosing the runtime.
 
-### OpenCode v1/v2 selection
+### OpenCode v2 CLI
 
-The OpenCode provider starts the external `opencode serve` CLI and connects to its private server through an SDK. An API key alone is insufficient. The default is v2 with `@opencode/client` and `@opencode/plugin` 2.2.5. Explicit v1 selection uses `@opencode-ai/sdk` 1.18.28. Tested CLIs are v1 1.18.2 and v2 2.0.18. Server startup and basic prompt/tool calls were verified with v2 CLI 2.0.18 and client/plugin 2.2.5; these are tested versions, not a guarantee of the earliest supported release. TAKT rejects a CLI whose major version differs from the selected transport before starting a server. A v1-only installation now fails unless you explicitly select v1. OpenCode v2 replaces the same `opencode` command, so TAKT never automatically switches generations or updates your CLI.
-
-```sh
-# Install v2 separately, preserving your existing CLI
-npm install --prefix /path/to/opencode-v2 @opencode/cli@2.0.18
-TAKT_OPENCODE_PATH=/path/to/opencode-v2/node_modules/.bin/opencode takt run
-# Select a matching v1 binary to return to v1
-TAKT_OPENCODE_VERSION=v1 TAKT_OPENCODE_PATH=/path/to/opencode-v1 takt run
-```
-
-These variables select the runtime for the entire TAKT process. Preserve both values in CI or your launcher. `TAKT_OPENCODE_PATH` accepts a CLI command name or path; when unset, TAKT uses `opencode` from `PATH`. Start a new run after switching generations.
+The OpenCode provider starts a private server with `opencode serve` and connects through the SDK. Install the OpenCode v2 CLI and run `takt install opencode` to install the SDK. Server startup and basic prompt and tool calls were verified with CLI 2.0.18 and client/plugin 2.2.5. TAKT checks the CLI major version before startup. Use `TAKT_OPENCODE_PATH` to select a different executable. It defaults to `opencode` on `PATH`. Restart TAKT after changing the executable.
 
 In v2, the bundled plugin applies tool permissions. If the plugin is unavailable, TAKT errors before running. The tool list and permitted MCP settings you configure are used for execution. Structured output is validated against a schema after the response.
+
+#### Manager-owned clones
+
+OpenCode managers read isolated clones by matching `goal_id`, `branch`, and `worktree_path` in each assigned repository's `.takt/tasks.yaml` with a saved goal and the branch/clonePath metadata under `.takt/clone-meta/` in that repository. This includes logs and reports under `.takt/runs/<run>` in the clone, including completed and failed tasks. Each permission evaluation reads the current saved associations, so clone creation and association removal take effect during the same conversation. Unassigned external clones and unrelated external directories remain denied. Path names or approval in conversation do not establish ownership, and no additional setting is required.
+
+File tools cannot edit or create files in assigned clones, including clones inside a writable workspace. This includes clones left behind after their task records are removed. Ordinary manager calls retain bash access. Calls with configured read-only directories continue to disable the shell tool. Ordinary workspace file editing and read-only `/verify` calls retain their permissions. If the `.takt/clone-meta/` inventory reports an unknown clone path (`hasUnknownPath`), fail-closed checks also deny edits to files below the workspace root; regular files directly under the workspace root remain editable. Runs in clones retain their existing access to external TAKT context directories.
+
+These ownership checks apply to OpenCode's file and search tools and `external_directory` requests. When Bash is available, shell commands can still access unassigned clones and other paths; TAKT does not restrict that access at the OS level.
+
+#### Read-only external directories
+
+Set `provider_options.opencode.readonly_directories` in the global `~/.takt/config.yaml` or project `.takt/config.yaml` to allow OpenCode to read selected external directories in manager and workflow calls. Values must be absolute paths to existing directories. Other external directories remain denied, and the listed directories stay read-only even when the call can edit its workspace. OpenCode's shell tool is disabled for calls with this setting so shell commands cannot write through an allowed external-directory path; file editing in the workspace remains available.
+
+```yaml
+provider_options:
+  opencode:
+    readonly_directories:
+      - /path/to/reference
+```
 
 #### OpenCode Skills
 
@@ -1259,7 +1412,7 @@ provider:
 
 For `auto`, TAKT estimates the assembled system and user instructions, native structured-output schema, and full policy/knowledge sources that the instruction explicitly requires the agent to read. Reports already included in the instruction are counted there; TAKT does not add them again. The initial requirement is `ceil((fixed_tokens * 2 + 150000) * 1.2)`. This is a heuristic, not a tokenizer or a prediction of later tool use. It estimates ASCII at four characters per token, CJK at 0.75 tokens per character, and other non-ASCII at 0.5 tokens per character. The coefficients are rough, based on a Japanese-heavy Phase 1 observation; actual tokenization varies by model and content. Selection compares each stage's effective capacity, keeps the model default if it fits, then considers 500000 and the confirmed maximum. Equal or smaller stages are skipped. A compaction event advances to the next larger stage for the next call or recovery in the same session, without restarting a completed response. Numeric settings are passed as fixed native overrides and are not auto-promoted.
 
-Codex reads `context_window`, `max_context_window`, and `effective_context_window_percent` for the selected model from `models_cache.json` under the effective `CODEX_HOME`. It uses `model_context_window` from the base config and selected `config_profile` according to their precedence as the native default. If a project config contains that key, TAKT cannot determine whether Codex trusts the project, so `auto` does not override the native default. An object with an explicit `initial` still passes that value unchanged and can promote after compaction when the cache maximum is confirmed after checking every config layer. Unreadable or invalid configs, a custom model catalog, or missing model metadata prevent use of that maximum. OpenCode v1 and v2 expose a configured `limit.context` in their model catalogs, but that value does not establish an expandable maximum. No confirmed maximum is currently registered, so `auto` keeps the native default without starting another server to inspect model metadata. Numeric settings and the object's `initial` are passed unchanged to both providers' native config. With `auto_expand: true`, the initial setting is unaffected by prompt estimates, then a compaction in the same session promotes it to the next confirmed stage. An unknown maximum or an initial value at or above the confirmed maximum prevents promotion. `auto_expand: false` or omission keeps it fixed like a numeric setting. The selected value and estimation reason are logged without logging prompt text.
+Codex reads `context_window`, `max_context_window`, and `effective_context_window_percent` for the selected model from `models_cache.json` under the effective `CODEX_HOME`. It uses `model_context_window` from the base config and selected `config_profile` according to their precedence as the native default. If a project config contains that key, TAKT cannot determine whether Codex trusts the project, so `auto` does not override the native default. An object with an explicit `initial` still passes that value unchanged and can promote after compaction when the cache maximum is confirmed after checking every config layer. Unreadable or invalid configs, a custom model catalog, or missing model metadata prevent use of that maximum. OpenCode v2 exposes a configured `limit.context` in their model catalogs, but that value does not establish an expandable maximum. No confirmed maximum is currently registered, so `auto` keeps the native default without starting another server to inspect model metadata. Numeric settings and the object's `initial` are passed unchanged to both providers' native config. With `auto_expand: true`, the initial setting is unaffected by prompt estimates, then a compaction in the same session promotes it to the next confirmed stage. An unknown maximum or an initial value at or above the confirmed maximum prevents promotion. `auto_expand: false` or omission keeps it fixed like a numeric setting. The selected value and estimation reason are logged without logging prompt text.
 
 `provider` remains required after inheritance. You may omit `model` for codex, claude, claude-sdk, claude-headless, claude-terminal, copilot, cursor, kiro, pi, deepseek-harness, and mock. A child profile inherits its parent's model through `extends`; if no model remains after inheritance, TAKT delegates to the provider's default model. It does not fill in a model from unselected defaults or another lower-priority profile. An explicit CLI `--model` or `TAKT_MODEL` environment variable takes precedence. OpenCode is the exception: it requires `model` in `provider/model` format.
 
@@ -1455,7 +1608,7 @@ mcp:
 | Provider / execution path | Runtime header references |
 |---|---|
 | Codex, including MCP-only execution (CLI 0.162.1 verified) | Supported: `Authorization: "Bearer ${env:X}"` uses `bearer_token_env_var`; a complete `${env:X}` header value uses `env_http_headers` |
-| OpenCode v1 / v2 (CLIs 1.18.2 / 2.0.18 verified) | Supported: converted to `{env:X}` in `OPENCODE_CONFIG_CONTENT`; surrounding text is supported |
+| OpenCode v2 (CLI 2.0.18 verified) | Supported: converted to `{env:X}` in `OPENCODE_CONFIG_CONTENT`; surrounding text is supported |
 | Claude SDK / Headless / Terminal | Unverified for TAKT's inline/file/terminal paths; affected servers are excluded |
 | Cursor / Copilot / other providers | Unverified; affected servers are excluded |
 
@@ -1725,7 +1878,7 @@ Provider options can also be set with the corresponding `TAKT_PROVIDER_OPTIONS_*
 | Codex permissions and Skills | `TAKT_PROVIDER_OPTIONS_CODEX_PERMISSION_CONTROL=codex`, `TAKT_PROVIDER_OPTIONS_CODEX_SKILLS_REPO=true`, `TAKT_PROVIDER_OPTIONS_CODEX_SKILLS_USER=true` |
 | Claude Skills | `TAKT_PROVIDER_OPTIONS_CLAUDE_SKILLS_ENABLED=true` |
 | Claude terminal | `TAKT_PROVIDER_OPTIONS_CLAUDE_TERMINAL_BACKEND=tmux`, `TAKT_PROVIDER_OPTIONS_CLAUDE_TERMINAL_TIMEOUT_MS=900000`, `TAKT_PROVIDER_OPTIONS_CLAUDE_TERMINAL_KEEP_SESSION=false`, `TAKT_PROVIDER_OPTIONS_CLAUDE_TERMINAL_TRANSCRIPT_POLL_INTERVAL_MS=500` |
-| Kiro agent and effort | `TAKT_PROVIDER_OPTIONS_KIRO_AGENT=planner-agent`, `TAKT_PROVIDER_OPTIONS_KIRO_EFFORT=medium` |
+| Kiro agent, effort, and mode | `TAKT_PROVIDER_OPTIONS_KIRO_AGENT=planner-agent`, `TAKT_PROVIDER_OPTIONS_KIRO_EFFORT=medium`, `TAKT_PROVIDER_OPTIONS_KIRO_MODE=spec` |
 | Pi thinking and resources | `TAKT_PROVIDER_OPTIONS_PI_THINKING_LEVEL=high`, `TAKT_PROVIDER_OPTIONS_PI_EXTENSIONS='["npm:pi-fff"]'`, `TAKT_PROVIDER_OPTIONS_PI_NO_EXTENSIONS=true`, `TAKT_PROVIDER_OPTIONS_PI_NO_SKILLS=true`, `TAKT_PROVIDER_OPTIONS_PI_NO_PROMPT_TEMPLATES=true`, `TAKT_PROVIDER_OPTIONS_PI_NO_THEMES=true`, `TAKT_PROVIDER_OPTIONS_PI_NO_CONTEXT_FILES=true` |
 | Pi system prompt | `TAKT_PROVIDER_OPTIONS_PI_SYSTEM_PROMPT_MODE=append` or `replace` |
 
@@ -1841,9 +1994,11 @@ legacy mode it can also be set through `provider_routing`, deprecated
 
 Codex receives a fixed developer rule that gives TAKT's current turn instructions priority. TAKT sends the current assignment, persona, and phase in `taktCurrentInstructions`, and the task input in `userInstruction`. The current assignment takes precedence over earlier assignments and progress notes. This rule overrides an existing user `developer_instructions` setting without changing the configuration file. Workflow sessions created before this rule use a different session key, so a new session starts with the current instructions. The report phase includes saved work results in that new request.
 
-When Codex records a `compacted` event during Phase 1 and the same session returns a completed turn, TAKT checks whether that response completes the assigned step. The check runs in a separate, read-only structured Codex session without MCP tools. A completed review, including a concrete REJECT finding, is returned as the original response. If the agent has lost its assignment, TAKT resumes the working thread with the original Phase 1 instruction, current assignment and permissions. A failed or invalid check fails the provider call rather than accepting the candidate.
+On macOS and Linux, TAKT can interrupt the active Phase 1 turn when managed Codex saves the compacted history to a readable rollout. TAKT waits for the process to exit and confirms the interruption in the same rollout before continuing that thread with the original instructions and saved progress notes. When the turn finishes in the meantime, or when the runtime only allows confirmation of compaction after the turn, TAKT checks the response before deciding whether to continue. This also applies to Windows and custom Codex executables.
 
-The call fails after three consecutive recovery turns that use no tools, compact again, and still require recovery. Tool use during a recovery turn resets this count, so there is no limit on the total number of recovery turns. Progress notes remain available to the resumed step, but their availability does not change the count. TAKT does not infer compaction from assistant text. Providers without the event or recovery capability keep their existing behavior. This automatic recovery is separate from workflow-level `session: compact`.
+The completion check runs in a separate, read-only structured Codex session without MCP tools. TAKT keeps a completed review, including a REJECT with concrete findings. If the step is incomplete, TAKT resumes the working thread with the full Phase 1 instructions and current permissions. A failed or invalid check fails the provider call.
+
+The call fails after three consecutive recovery turns that compact again, make no tool progress, and still require recovery. New successful tool output or a confirmed file edit resets this count, so there is no limit on the total number of recovery turns. Progress notes remain available to the resumed step, but their availability does not change the count. TAKT does not infer compaction from assistant text. Providers without the event or recovery capability keep their existing behavior. This automatic recovery is separate from workflow-level `session: compact`.
 
 #### Codex fast mode (`fast_mode`)
 
@@ -2103,7 +2258,7 @@ others_category_name: "Other Workflows"  # Name for uncategorized category
 - **Nested categories** — Add categories under another category name.
 - **Workflow descriptions** — Write `- name: description` under `workflows:` to show a description in the selection screen. Use the same description if a workflow appears in several categories.
 - **Others category** — collects workflows not listed under any category (disable with `show_others_category: false`)
-- **Builtin workflow filtering** — turn off all builtins with `enable_builtin_workflows: false`, or specific names with `disabled_builtins: [name1, name2]`
+- **Builtin workflow filtering** — turn off all builtins with `enable_builtin_workflows: false`, or specific names with `disabled_builtins: [name1, name2]`. This also applies to `workflow_call`: a call to an excluded builtin (for example `call: development-core`) fails. `takt workflow doctor` and the run error name the call, the searched paths, and the reason the builtin was excluded; copy the workflow (and, when `enable_builtin_workflows: false`, any dependent builtin workflows it calls recursively) into `.takt/workflows/`, or re-enable the builtin.
 
 ### Resetting Categories
 
@@ -2243,8 +2398,8 @@ For a bulk `takt merge` run, TAKT collects all open PR numbers in creation order
 
 ## Manager goals and formal specifications
 
-`assistant.formal_spec` also applies to manager goal proposals. The manager does not ask at each registration: `true` and `"Y/n"` include both Quint and Alloy, while `false` and `"y/N"` omit them. Project configuration takes precedence over global configuration, resolving object fields independently. `comments` and `model_check_timeout_seconds` use the same settings as interactive mode.
+Manager and Director use Gherkin for implementation proposals created with `/make-goal`. In TUI or Slack, choose **Verify with Quint** on a proposal to verify its existing Quint or generate one from the proposal. After successful verification, any new Quint source appears in a revised proposal. Review the proposal and choose **Register goal** to approve it. The run receives the same source that was verified and approved.
 
 Development and implementation goals use Gherkin for important observable behavior where a misunderstanding would change the result. Do not repeat those expected outcomes in acceptance criteria. Gherkin keywords are English; descriptions may use the conversation language. Goals for research, documentation, operations, or other non-implementation work do not use Gherkin.
 
-Enter `/verify` in the manager conversation in either TUI or Slack to generate Quint and Alloy specifications from the current agreement and run the same checkers as interactive mode. Results return to the same conversation for the manager to interpret diagnostics and counterexamples. When formal specifications are disabled, verification is reported as unavailable. Registration does not automatically run verification, and verification alone does not register a goal or modify its proposal or saved specifications.
+In a Manager conversation, `/verify` generates and checks formal specifications from the current agreement according to the default answer in `assistant.formal_spec.mode`. This leaves any pending proposal unchanged. The `comments` and `model_check_timeout_seconds` settings apply to the selected repository.
