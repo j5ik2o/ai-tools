@@ -2,7 +2,7 @@
 E2Eテストの目的・前提条件・実行方法をまとめた索引です。
 E2Eテストを追加・変更した場合は、このドキュメントも更新してください。
 
-daemon の mock E2E（`e2e/specs/daemon.e2e.ts`）は、専用入口からの起動、manager・director のターン実行、manager の HTTP MCP 呼出し、会話の保存と再起動後の復元、停止を確認する。実 PTY では manager の複数行下書きへの BEL/ST（ESC \\）終端の分割 OSC 1337 画像挿入、カーソル位置と末尾本文の保持、不正画像の通知、provider 境界での永続パスの読取と切断後の画像保持も確認する。node-pty と build 済み dist が必要。実 provider、OS clipboard、GitHub は使わない。
+daemon の mock E2E（`e2e/specs/daemon.e2e.ts`）は、専用入口からの起動、manager・director のターン実行、manager の HTTP MCP 呼出し、会話の保存と再起動後の復元、停止を確認する。実 PTY では manager の複数行下書きへの BEL/ST（ESC \\）終端の分割 OSC 1337 画像挿入、カーソル位置と末尾本文の保持、不正画像の通知、その後の本文だけの送信と固有の応答完了、provider 境界での永続パスの読取と切断後の画像保持も確認する。node-pty と build 済み dist が必要。実 provider、OS clipboard、GitHub は使わない。
 
 画像入力の検証では、不正画像の通知後に送った本文だけの二件目が provider へ届き、画像を引き継がないことも確認する。
 
@@ -12,7 +12,7 @@ daemon の mock E2E（`e2e/specs/daemon.e2e.ts`）は、専用入口からの起
 - Task run auto PRはビルド済みのMCPサーバーを使用するため、先に `npm run build` を実行すること。GitHub APIとGitのクローン・プッシュの両方で、認証してテストリポジトリへアクセスできることと、実プロバイダーを利用できることが必要。mock実行やGitHubを利用できない場合のスキップでは、実PRの作成は検証されない。
 - 必要に応じて `TAKT_E2E_PROVIDER` を設定すること（例: `claude-sdk` / `claude`（SDK別名）/ `claude-headless` / `codex` / `cursor` / `opencode`）。
 - `TAKT_E2E_PROVIDER=cursor` の場合は `cursor-agent` CLI が利用可能で、認証済みであること。
-- `TAKT_E2E_PROVIDER=opencode` の場合はモデル指定が必要。npmスクリプト（`test:e2e:provider:opencode`）は `TAKT_E2E_MODEL` 未指定時に `kimi-code-plan-global/k3`、`TAKT_OPENCODE_VERSION` 未指定時に `v2` を使う。v1 CLI で実行する場合は `TAKT_OPENCODE_VERSION=v1` を指定し、必要に応じて `TAKT_OPENCODE_PATH` で CLI のパスを指定する。Vitest を直接実行する場合は `TAKT_E2E_MODEL` と `TAKT_OPENCODE_VERSION` を明示すること。モデルには `team_leader` の構造化されたタスク分解ができる能力が必要で、`opencode/big-pickle` のような小型無料モデルでは分解に失敗する。
+- `TAKT_E2E_PROVIDER=opencode` では OpenCode v2 CLI とモデルの指定が必要。npm スクリプト（`test:e2e:provider:opencode`）は `TAKT_E2E_MODEL` の既定値に `kimi-code-plan-global/k3` を使う。CLI の実行ファイルは `TAKT_OPENCODE_PATH` で指定できる。モデルには `team_leader` の構造化されたタスク分解ができる能力が必要で、`opencode/big-pickle` のような小型無料モデルでは分解に失敗する。
 - 実行時間が長いテストがあるため、タイムアウトに注意すること。
 - E2E用の一時リポジトリは `e2e/helpers/test-repo.ts` が作成する。mock 固定テストはローカルの bare origin を使い、GitHub 固有テストだけ `gh` でリポジトリをクローンする。
 - 対話UIを避けるため、E2E環境では `TAKT_NO_TTY=1` を設定してTTYを無効化する。
@@ -39,7 +39,7 @@ daemon の mock E2E（`e2e/specs/daemon.e2e.ts`）は、専用入口からの起
 - `npm run test:e2e:provider:claude-sdk`: `TAKT_E2E_PROVIDER=claude-sdk` で実行。
 - `npm run test:e2e:provider:codex`: `TAKT_E2E_PROVIDER=codex` で実行。
 - `npm run test:e2e:provider:cursor`: `TAKT_AUTO_PR=false TAKT_E2E_PROVIDER=cursor` で実行（Cursor専用スイート: `add-and-run` / `goal-specification-file` / `worktree`）。
-- `npm run test:e2e:provider:opencode`: `TAKT_E2E_PROVIDER=opencode` で実行（未指定時の既定は `TAKT_E2E_MODEL=kimi-code-plan-global/k3`、`TAKT_OPENCODE_VERSION=v2`）。v1 CLI で実行する場合は `TAKT_OPENCODE_VERSION=v1` を指定する。
+- `npm run test:e2e:provider:opencode` は OpenCode v2 で実行する。モデルの既定値は `kimi-code-plan-global/k3`。
 - `TAKT_DEEPSEEK_HARNESS_LIVE=1 npm run test:deepseek-harness:live`: 明示的に有効にして、DeepSeek Harness の実 API を使うスモークテストを実行する。`DEEPSEEK_API_KEY` と対応するランタイムが必要。CI では実行しない。
 - `npm run test:e2e:all`: `mock` + `provider` を通しで実行。
 - `npm run test:e2e:claude`: `test:e2e:provider:claude` の別名。
@@ -47,8 +47,7 @@ daemon の mock E2E（`e2e/specs/daemon.e2e.ts`）は、専用入口からの起
 - `npm run test:e2e:cursor`: `test:e2e:provider:cursor` の別名。
 - `npm run test:e2e:opencode`: `test:e2e:provider:opencode` の別名。
 - `npx vitest run e2e/specs/add-and-run.e2e.ts`: 単体実行の例。
-- `TAKT_E2E_PROVIDER=opencode TAKT_E2E_MODEL=kimi-code-plan-global/k3 TAKT_OPENCODE_VERSION=v2 TAKT_OPENCODE_PARALLEL_INTEGRATION=1 npx vitest run --config vitest.config.e2e.opencode-parallel.ts`: OpenCode 並列セッション専用スペック（`opencode-parallel-sessions.e2e.ts`）を長めのタイムアウト設定で単独実行する専用 config（直接実行時は provider、model、OpenCode CLI 世代、`TAKT_OPENCODE_PARALLEL_INTEGRATION=1` の指定が必要。この変数が未設定、または`opencode`がPATH上に見つからない場合はスペック全体がスキップされる。`TAKT_OPENCODE_PATH`の設定だけではこの条件を満たさない）。
-- `npx vitest run --config vitest.config.e2e.structured-output.ts`: `structured-output.e2e.ts` を単独実行する専用 config。OpenCode v2で直接実行する場合は `TAKT_E2E_PROVIDER=opencode TAKT_E2E_MODEL=kimi-code-plan-global/k3 TAKT_OPENCODE_VERSION=v2 npx vitest run --config vitest.config.e2e.structured-output.ts` を使用する。
+- `npx vitest run --config vitest.config.e2e.structured-output.ts`: `structured-output.e2e.ts` を単独実行する専用 config。OpenCode v2で直接実行する場合は `TAKT_E2E_PROVIDER=opencode TAKT_E2E_MODEL=kimi-code-plan-global/k3 npx vitest run --config vitest.config.e2e.structured-output.ts` を使用する。
 
 provider E2E スクリプトの対象は `claude-sdk` / `claude`（SDK別名）/ `claude-headless` / `codex` / `cursor` / `opencode`。`copilot`、`kiro`、`devin`、`pi` には provider E2E の実行経路がない。
 
@@ -59,6 +58,16 @@ provider E2E スクリプトの対象は `claude-sdk` / `claude`（SDK別名）/
 GitHub Actions の CI（`ci.yml`）が実行する E2E は `test:e2e:mock` のみ。provider E2E は API 課金を伴うため CI には含めず、メンテナーが PR コメントコマンド `/ci`（OWNER 限定）で必要時にのみ実行する。
 
 ## シナリオ一覧
+- Machine checks（`e2e/specs/machine-checks.e2e.ts`）
+  - ゴールのタスク: linked worktree のゴールブランチを作成元に pending タスクを `takt run` で実行する。実行先 clone が goal/task の2ブランチだけであることと、clone 内の `summary.json`・`result.json` に冗長な呼び出しの FAIL または問題のない変更の PASS が記録されることを確認する。作成元コミットに対応するタスク名の基点 ref も確認する。
+  - 目的: ProjectRoot 内に生成した `scripts/takt/check.mjs` を `node ./scripts/takt/check.mjs` で実行し、構造化証跡を使う実 workflow の状態遷移を確認。再試行シナリオで生成ファイルと、証跡に記録された command・初回終了コードも確認する。
+  - LLM: 呼び出さない（mock provider と隔離した scenario を使用）。
+  - workflow 実行時は、親プロセスの `TAKT_WORKFLOW_MACHINE_CHECKS` と `TAKT_WORKFLOW_MACHINE_CHECKS_CUSTOM_SCRIPTS` を子 CLI の環境から除外し、fixture の設定とケース固有の `extraEnv` を使う。
+  - TypeScript の読み込み回数は実 CLI プロセスの Node.js module hook で計測する。machine checks 未設定の workflow のプレビューと通常実行、標準 workflow の読み込み（`takt workflow inspect default`）、適用外の builtin check は0回。通常実行では TypeScript ファイルの変更と run の完了も確認する。TypeScript の変更を builtin check が検査し、対象の構文を検出する場合は1回。
+  - 内容: 修正後の再検査 PASS、advisory FAIL の非再試行、`max_attempts` 到達後の abort / continue、存在しない `cwd` による required ERROR の即時 abort、script を実行しない NOT_APPLICABLE を確認する。Phase 2 のプロンプトはフェーズの明示とレポート契約の文言で特定し、対応する `result.json` への参照を確認する。
+  - attempt 成果物の読取: 再試行 mock は初回 FAIL の `result.json` を読み、修正後の Phase 2 mock は `file_condition.parent_directory` で指定した最終試行の `stdout.log` の内容を読めた場合にレポートを返す。再試行プロンプトでは初回の result / stdout / stderr のパスを照合する。advisory FAIL と NOT_APPLICABLE の Phase 2 mock は対応する `result.json` を読む。required ERROR と exhausted abort では、最終試行の `result.json` を読み、`meta.json` の `machine_check` kind・check ID・attempt・result/log/summary 参照を検証する。
+  - summary とパスの確認: machine check を実行するケースでは `.takt/runs/<run>/machine-checks/summary.json` を読み、状態を確認する。exhausted continue では Phase 2 mock も `summary.json` を読み、プロンプトに最終試行の `result.json` のパスが渡ることを確認する。exhausted continue と TypeScript 読み込み回数を測る builtin check のケースでは、attempt 成果物の内容は読まない。
+  - 対象だけの実行: 先に `npm run build` を実行し、`npm run test:e2e:mock:serial -- e2e/specs/machine-checks.e2e.ts` を使用する。
 - Add task and run（`e2e/specs/add-and-run.e2e.ts`）
   - 目的: `.takt/tasks.yaml` に pending タスクを配置し、`takt run` が実行できることを確認。
   - LLM: 条件付き（`TAKT_E2E_PROVIDER` が mock 以外の実 provider の場合に呼び出す）
@@ -71,8 +80,8 @@ GitHub Actions の CI（`ci.yml`）が実行する E2E は `test:e2e:mock` の�
   - 目的: ゴールの仕様ファイルを実 provider が読み、識別子だけを渡した受け入れ条件を満たせることを確認（provider 共通 suite と Cursor suite）。GitHub は不要。
   - LLM: 実 provider を呼び出す（API 課金あり）。
   - 手順（ユーザー行動/コマンド）:
-    - `createLocalRepo()` と `createIsolatedEnv()` で一時環境を用意し、`GoalStore.create()` でランダム値を含む gherkin の AC-2 を保存する。
-    - 本番の `enqueueTaktGoalTask()` と同じく `worktree: true`、ゴールのブランチを `base_branch` に指定する。`prepareTaskSpecDirectory()` と `TaskRunner.addTask()` で、本文が AC-2 の達成指示だけのタスクを `tasks.yaml` に保存する。
+    - `createLocalRepo()` と `createIsolatedEnv()` で一時環境を用意する。`creationOrigin: 'manager'`、`questionRoute: 'human'` を明示したゴールに、`GoalStore.create()` でランダム値を含む gherkin の AC-2 を保存する。
+    - 本番の `enqueueTaktGoalTask()` と同じく `worktree: true`、ゴールのブランチを `base_branch` に指定する。`prepareTaskSpecDirectory()` と `TaskRunner.addTask()` で、本文が仕様ファイルをフルパスで直接読む指示と AC-2 の達成指示だけのタスクを `tasks.yaml` に保存する。
     - 既存の単一ステップ `simple.yaml` を使い、`takt run` を実行する。
     - 成功終了とタスクの完了、隔離クローンの `answer.txt` の1行目とランダム値の一致を確認する。
     - タスク本文・元の `order.md`・`tasks.yaml` に値がなく、実行時の `order.md` にも値がないこと、クローンに元のゴール記録がなく、`context/task/specifications/gherkin.feature` に保存した仕様があることを確認する。
@@ -86,7 +95,7 @@ GitHub Actions の CI（`ci.yml`）が実行する E2E は `test:e2e:mock` の�
     | `claude` / `claude-sdk` | SDK の assistant `tool_use` の名前・入力・ID と user の `tool_result`（結果・エラー有無）。`tool_output` への変換はない。`claude` は同じ SDK 実装の別名。 |
     | `claude-headless` | CLI の stream-json の assistant `tool_use` と user `tool_result`。入力・ID・結果・エラー有無を保存。`tool_output` への変換はない。 |
     | `codex` | SDK の command execution は `Bash` の `input.command`、MCP はツール名と arguments。command execution の出力差分を実行中・完了時に ID 付きの `tool_output`（`data.output`）として保存し、成功・失敗の `tool_result`（`data.content`・`isError`）も保存（file change / web search も呼び出しとして記録）。 |
-    | `opencode` | v1 / v2 共通の tool part からツール名・input・callID（なければ part ID）と completed / error の `tool_result`。`tool_output` への変換はない。編集・書き込み本文は要約されるが、read のパスと shell の command は保持される。 |
+    | `opencode` | OpenCode v2 の tool event からツール名・input・callID（なければ part ID）と completed / error の `tool_result`。`tool_output` への変換はない。編集・書き込み本文は要約されるが、read のパスと shell の command は保持される。 |
     | `cursor` | CLI の stream-json の `tool_call` started / completed。ツール種別または MCP 名、args（入れ子を展開）、call ID、取得できた結果とエラー有無を `tool_use` / `tool_result` として保存。`tool_output` への変換はない。 |
 
   - 判定範囲は、プロバイダーが通知して共通ログに残した全イベントの内容（エージェントの文章、ツール引数・途中出力・結果など）。引数に `.takt/goals` が出ない読み方でも、文章やツール入力、別の呼び出しの途中出力や失敗結果に値が先に現れれば失敗にする。仕様読み取りの出力・結果に初めて値が現れた後は、`answer.txt` を書く呼び出しの入力や最終回答に値が出ても許可する。ただし、仕様ファイルを指す一つの呼び出し内で複数のファイルを読む場合の取得元の区別や、シェル内の変数展開・プログラム内部で組み立てたパスの解決までは行わない。記録された全イベントで値が最初に現れる位置と、その呼び出し先を検証するもので、OS のファイルアクセスを監査する機能はない。記録不足をプロバイダー別の推測やスキップで補わない。
@@ -101,9 +110,9 @@ GitHub Actions の CI（`ci.yml`）が実行する E2E は `test:e2e:mock` の�
   - 目的: ブランチ作成→タスク実行→コミット→push→PR作成の一連フローを確認。
   - LLM: 条件付き（`TAKT_E2E_PROVIDER` が mock 以外の実 provider の場合に呼び出す）
   - 手順（ユーザー行動/コマンド）:
-    - `takt --pipeline --task 'Create a file called hello.txt with the content "Hello World"' --workflow e2e/fixtures/workflows/simple.yaml --auto-pr --repo <owner>/<repo>` を実行する。
+    - `takt --pipeline --branch <unique-test-branch> --task 'Create a file called hello.txt with the content "Hello World"' --workflow e2e/fixtures/workflows/simple.yaml --auto-pr --repo <owner>/<repo>` を実行する。
     - 出力に `completed` と `PR created` が含まれることを確認する。
-    - `gh pr list --repo <owner>/<repo>` でPRが作成されていることを確認する。
+    - `gh pr list --head <unique-test-branch> --repo <owner>/<repo>` で、そのテストのPRが作成されていることを確認する。後片付けも同じ固有ブランチとPRだけを対象にする。
 - Task run auto PR（`e2e/specs/task-auto-pr.e2e.ts`）
   - 目的: MCPで指定した `draftPr:false` がプロジェクト設定の `draft_pr:true` より優先され、同じタスクのworktree成功後に作成した実PRが非draftとなることを確認。
   - LLM: 条件付き（`TAKT_E2E_PROVIDER` が mock 以外の実 provider の場合に呼び出す）
@@ -122,9 +131,10 @@ GitHub Actions の CI（`ci.yml`）が実行する E2E は `test:e2e:mock` の�
   - 手順（ユーザー行動/コマンド）:
     - `gh issue create --title 'E2E Test Issue' --body 'Create a file called issue-test.txt with the content \"Issue resolved\"' --repo <owner>/<repo>` でIssueを作成する。
     - 作成したIssue番号を控える。
-    - `takt --pipeline --issue <issue-number> --workflow e2e/fixtures/workflows/simple.yaml --auto-pr --repo <owner>/<repo>` を実行する。
+    - `takt --pipeline --branch <unique-test-branch> --issue <issue-number> --workflow e2e/fixtures/workflows/simple.yaml --auto-pr --repo <owner>/<repo>` を実行する。
     - 出力に `Issue #` / `completed` / `PR created` が含まれることを確認する。
-    - `gh pr list --repo <owner>/<repo>` でPR一覧にIssueタイトルがあることを確認する。
+    - `gh pr list --head <unique-test-branch> --repo <owner>/<repo>` で、そのテストのPRにIssueタイトルがあることを確認する。
+    - 後片付けでは `gh issue close <issue-number> --repo <owner>/<repo>` で、控えておいた番号のIssueを閉じる。同じテストで作った固有ブランチとPRも片付ける。
 - Direct task execution（`e2e/specs/direct-task.e2e.ts`）
   - 目的: `--task` の直接実行がプロンプトなしで完了することを確認。
   - LLM: 呼び出さない（mock providerと固定scenarioを使用。runtime設定の由来を検証するケースだけはCLI provider overrideを注入しない）
@@ -395,8 +405,7 @@ GitHub Actions の CI（`ci.yml`）が実行する E2E は `test:e2e:mock` の�
   - 目的: 並列 reviewer pool の動的選択（selector）による選択実行、YAML 順序の維持、CLI override、resume 時の選択再利用、レポート・台帳の保持を確認。
 - OpenCode conversation（`e2e/specs/opencode-conversation.e2e.ts`）
   - 目的: 実 OpenCode SDK での複数ターン会話（sessionId 引き継ぎ、`allowedTools` 空指定時の tool 非公開）を確認（opencode provider suite 限定）。
-- OpenCode parallel sessions（`e2e/specs/opencode-parallel-sessions.e2e.ts`）
-  - 目的: OpenCode 共有サーバープールの並列セッション分離、abort が他セッションへ干渉しないこと、同一 session ID 呼び出しの FIFO 直列化を確認（専用 config `vitest.config.e2e.opencode-parallel.ts` で実行）。
+  - SDK はテスト開始時に一時ディレクトリへインストールし、会話テストもそのインストール先を参照する。
 - Repertoire add/remove（`e2e/specs/repertoire.e2e.ts`）
   - 目的: `takt repertoire add` の正常系・上書き・バリデーションと、`remove` のパッケージ削除・参照警告・owner ディレクトリ整理を確認。
 - Repertoire real GitHub fixtures（`e2e/specs/repertoire-real.e2e.ts`）

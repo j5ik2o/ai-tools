@@ -14,7 +14,7 @@ description: >
 
 TAKTワークフロー（ワークフローYAML）とその関連ファセットファイルを作成する。
 
-> **前提 takt バージョン**: v0.77.0
+> **前提 takt バージョン**: v0.81.0
 
 ## 参照資料
 
@@ -97,6 +97,13 @@ taktのコードベースとドキュメントは `references/takt/` にある�
 - **`capabilities` キーワード追加**: ワークフロー YAML で provider option を指定できるのは `capabilities`（プリセット名の参照のみ）だけになった。ビルトインプリセットは `readonly` / `edit` / `enable-skills`
 - **実行設定の削除**: `workflow_config.provider` / `model` / `provider_options`、step の `provider` / `model` / `provider_options`、`workflow_call.overrides` はロード時に拒否される。provider・model・effort 等は `runtime.yaml` に移す
 - **`uses: <name>` ステップフラグメント**: `steps/<name>.yaml` に置いた step 定義を名前で参照して再利用可能（v0.77.0〜）
+
+**v0.78.0〜v0.81.0 の主な変更点**:
+- **Worker Pool（v0.78.0〜）**: リモートワーカー機能が追加。TaskRecord に `worker_name`, `remote_assignment`, `remote_artifacts`, `assignment_generation`, `waiting_reason`, `deletion.remote_ack` が追加された（詳細は j5ik2o-takt-task-builder 参照）
+- **`quality_gates.run_at: before_report`（v0.78.0〜）**: `run_at: before_report` を指定すると、Phase 2 レポート生成前に quality gate を評価できる。デフォルトはレポート生成後
+- **`machine_checks:` フィールド追加（v0.80.0〜）**: step に外部定義の機械的チェック（コマンド実行・スクリプト検証等）を追加できる。通常 agent step, Team Leader step, parallel agent sub-step で有効。新規の機械的チェックには `type: command` 形式の `quality_gates` ではなく `machine_checks` を使う
+- **`loop_monitors.ignore_steps:`（v0.81.0〜）**: サイクル内の特定ステップを周回数カウントから除外できる。軽量な中間ステップをサイクルに含めつつ閾値評価から外したい場合に使用
+- **`machine_checks` の fragment 連結順（v0.81.0〜）**: fragment 側の `machine_checks` は fragment→呼び出し側の順で連結される（他フィールドの上書き動作とは異なる）
 
 **再利用判断**: ビルトインのファセットで足りる場合はカスタムファセットを作らない。
 
@@ -220,7 +227,8 @@ steps:
 | `required_permission_mode` | edit権限が必要な場合に `edit` を指定 |
 | `capabilities`（step / parallel サブステップ） | ステップ単位のツール許可。`readonly` / `edit` / `enable-skills` またはカスタムプリセット名。step の値はワークフロー既定を置き換える。`system` / `workflow_call` ステップでは指定不可 |
 | provider / model / effort / Kiro agent 等 | ワークフロー YAML には書けない（v0.77.0〜 拒否）。`runtime.yaml` に書く |
-| `quality_gates` | agent step の完了条件。文字列 gate と `type: command` gate を混在可能 |
+| `quality_gates` | agent step の完了条件。文字列 gate と `type: command` gate を混在可能。`run_at: before_report`（v0.78.0〜）を指定すると Phase 2 レポート生成前に評価される |
+| `machine_checks` | step（通常 agent step, Team Leader step, parallel agent sub-step）に外部定義の機械的チェックを追加（v0.80.0〜）。配列で複数指定可。fragment の `machine_checks` は fragment → 呼び出し側の順で連結（他フィールドとは逆順）。新規には `machine_checks` を使い、`type: command` 形式の `quality_gates` は legacy として扱う |
 | `tags` | step / parallel サブステップのタグ配列（例: `[plan]`, `[coding]`, `[review]`）。`provider_routing.tags` でタグ単位のプロバイダー/モデル指定に使用 |
 | `capabilities`（トップレベル） | 全ステップの既定ケーパビリティ（v0.77.0〜）。ワークフロー YAML で唯一の provider option 指定方法 |
 
@@ -433,6 +441,7 @@ steps:
 loop_monitors:
   - cycle: [ai_antipattern_review, ai_antipattern_fix]
     threshold: 3
+    ignore_steps: []          # ignore_steps: cycle 内の特定ステップを周回数カウントから除外（v0.81.0〜）
     judge:
       persona: supervisor
       instruction: loop-monitor-ai-antipattern-fix   # ビルトインファセット参照
@@ -452,6 +461,8 @@ loop_monitors:
         - condition: 非生産的（同じ指摘が繰り返される）
           next: supervise
 ```
+
+`ignore_steps:` にステップ名を列挙すると、そのステップを経由した周回はカウントに含まれない。軽量な中間ステップ（例: `enqueue`, `wait`）をサイクルに含めつつ閾値評価から除外したい場合に使用する。
 
 
 ### Step 6: 検証
