@@ -17,7 +17,7 @@ description: >
 
 既存のTAKTワークフローの最適化を実行する。診断・分析は takt-analyze が担う。
 
-> **前提 takt バージョン**: v0.77.0
+> **前提 takt バージョン**: v0.81.0
 
 ## 参照資料
 
@@ -150,6 +150,8 @@ steps:
 | command quality gate の整理 | 文字列 gate と `type: command` gate を分け、command gate は agent step に限定する。不要な command gate は削除し、必要な場合は config 側の許可設定を確認する |
 | provider_options → capabilities 移行 | ワークフロー内の `provider_options`（`extends` / `$ref` / inline の `allowed_tools`）を `capabilities: <preset>` に書き換え、provider・model・effort は `runtime.yaml` へ移す（v0.77.0〜 BREAKING: `provider_options` はロード時に拒否） |
 | persona_providers → provider_routing 移行 | ワークフロー内の `persona_providers:` を削除し、プロジェクト/グローバル設定の `provider_routing.personas`（または `provider_routing.tags`/`provider_routing.steps`）に移行する（v0.47.0〜非推奨） |
+| quality_gates(type:command) → machine_checks 移行 | `type: command` 形式の `quality_gates` を `machine_checks:` に書き換える（v0.80.0〜 推奨。`type: command` は legacy）。移行後は config 側の `workflow_command_gates.custom_scripts: true` が不要になるか確認する |
+| loop_monitors.ignore_steps 追加 | サイクル内に軽量な中間ステップ（`enqueue`, `wait` 等）があり、周回数カウントに含めるべきでない場合は `ignore_steps:` に列挙して閾値評価から除外する（v0.81.0〜） |
 
 **threshold推奨値:**
 - review→fix サイクル: 3回

@@ -13,7 +13,7 @@ description: >
 
 nrslib/takt の新しいリリースタグに合わせて、takt-*スキル群を最新バージョンに追従させる。
 
-> **前提 takt バージョン**: v0.77.0
+> **前提 takt バージョン**: v0.81.0
 
 ## パス表記について
 
@@ -284,6 +284,17 @@ chore: update takt-* skills for takt v{バージョン}
 ## 過去の更新履歴
 
 今後の更新時に参照できるよう、主要な変更をここに記録する。
+
+### v0.77.0 → v0.81.0（2026-12-17）
+
+| スキル | 変更内容 |
+|--------|---------|
+| 全スキル | `前提 takt バージョン: v0.81.0` に更新。`v0.81.0` タグの reference snapshot を同期 |
+| j5ik2o-takt-task-builder | `task-schema.md` に Worker Pool フィールドを追加: `worker_name`, `remote_assignment`, `remote_artifacts`, `assignment_generation`, `waiting_reason`（v0.78.0〜）、`report_cleanup_run_slugs`（v0.78.0〜）、`deletion.remote_ack`（v0.78.0〜）。TaskStatusSchema の変更はなし |
+| j5ik2o-takt-workflow-builder | 設計判断ガイドに `machine_checks:` フィールド追加（v0.80.0〜、`type: command` の `quality_gates` は legacy）、`quality_gates.run_at: before_report` オプション追加（v0.78.0〜）。Loop Monitor セクションに `loop_monitors.ignore_steps:` 追加（v0.81.0〜）。v0.78.0〜v0.81.0 変更点セクションを追記 |
+| j5ik2o-takt-facet-builder | Instruction ビルトイン一覧に `clarify-specification`, `gather-sync-review` を追加（v0.81.0〜）。Policy ビルトイン一覧に `merge-sync-review` を追加（v0.81.0〜）。v0.81.0 変更点注記を追加（Partials ファセット: `goal-proposal-gherkin`, `human-notification` が追加） |
+| j5ik2o-takt-analyzer | ワークフロー構造分析チェック項目に `machine_checks` 有効性・使い分けチェックを追加（v0.80.0〜）。`-provider-events.jsonl` の data redaction（v0.81.0〜）を注記 |
+| j5ik2o-takt-optimizer | ループ制御改善セクションに `quality_gates(type:command) → machine_checks` 移行と `loop_monitors.ignore_steps` 追加の最適化項目を追加 |
 
 ### v0.46.0 → v0.47.0（2026-06-18）
 

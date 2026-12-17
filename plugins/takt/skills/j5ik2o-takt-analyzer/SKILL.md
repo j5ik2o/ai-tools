@@ -17,7 +17,7 @@ description: >
 
 既存のTAKTワークフローとファセットを分析し、問題点の検出と改善提案を行う。
 
-> **前提 takt バージョン**: v0.77.0
+> **前提 takt バージョン**: v0.81.0
 
 ## 参照資料
 
@@ -67,6 +67,8 @@ description: >
 | supervise失敗の遷移先 | `supervise` の失敗ルールが `plan` に遷移していないか。修正可能な問題は `fix` へ遷移すべきで、`supervise → plan` は根本設計変更が必要な場合のみ | Warning |
 | CI実行の責任配置 | `supervise`/`ai_review` 等の `edit: false` ステップのインストラクションがCIの直接実行を禁止し、`fix`/`implement` のレポート証跡確認のみを求めているか | Warning |
 | command quality gate | `quality_gates` の `type: command` が agent step にだけ置かれ、config 側で `workflow_command_gates.custom_scripts: true` が有効化されているか | Warning |
+| machine_checks 有効性 | `machine_checks:` が有効なステップ種別（通常 agent step, Team Leader step, parallel agent sub-step）に置かれているか。`system` / `workflow_call` ステップには指定不可（v0.80.0〜） | Warning |
+| machine_checks vs quality_gates | 新規の機械的チェックが `type: command` 形式の `quality_gates` ではなく `machine_checks` を使っているか（`type: command` は legacy）（v0.80.0〜） | Info |
 | 削除された実行設定 | `workflow_config.provider` / `model` / `provider_options`、step の `provider` / `model` / `provider_options`、`workflow_call.overrides` が残っていないか（v0.77.0〜 ロード時に拒否）。ツール許可は `capabilities`、provider・model・effort は `runtime.yaml` へ移す | Critical |
 | provider_routing 移行 | `persona_providers` を使用していないか（v0.47.0〜非推奨）。`provider_routing`（`personas`/`tags`/`steps` 軸）を使用すべき | Warning |
 | edit権限 | `edit: true`のステップに適切な`required_permission_mode`があるか | Info |
@@ -144,7 +146,7 @@ description: >
 #### a) ログの場所と形式
 
 - `.takt/logs/{sessionId}.jsonl`（NDJSON形式: 1行1JSONオブジェクト）
-- `.takt/logs/{sessionId}-provider-events.jsonl`（プロバイダイベントログ、別ファイル）
+- `.takt/logs/{sessionId}-provider-events.jsonl`（プロバイダイベントログ、別ファイル。v0.81.0〜: provider 呼び出しの body・tool input は redact され、session_id 等の identity フィールドのみ保持される。内部的に `normalizeProviderEventData`（旧 `sanitizeEventData`）で正規化）
 - `.takt/logs/{sessionId}/trace.md`（トレースレポート、Markdown形式）
 - `.takt/logs/latest.json` で最新セッションIDを参照
 
