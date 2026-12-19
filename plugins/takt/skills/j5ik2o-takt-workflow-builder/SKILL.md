@@ -14,7 +14,7 @@ description: >
 
 TAKTワークフロー（ワークフローYAML）とその関連ファセットファイルを作成する。
 
-> **前提 takt バージョン**: v0.77.0
+> **前提 takt バージョン**: v0.82.0
 
 ## 参照資料
 
@@ -89,6 +89,10 @@ taktのコードベースとドキュメントは `references/takt/` にある�
 | `terraform.yaml` | インフラストラクチャ | Terraform |
 | `research.yaml` / `deep-research.yaml` | 調査・研究 | リサーチ |
 | `magi.yaml` / `compound-eye.yaml` | 特殊構成 | 多視点分析 |
+
+**v0.82.0 の主な変更点**:
+- **`loop_monitors:` 拡充**: `development-core.yaml` に `plan→write_tests→plan` サイクルと `replan→implement→replan` サイクルの loop monitor が追加された。`simple.yaml`, `simple-core.yaml`, `simple-mini.yaml` にも `loop_monitors:` セクションが追加された
+- **ワークフロー追加・削除なし**: ビルトインワークフロー一覧は v0.77.0 から変更なし
 
 **v0.77.0 の主な変更点**:
 - **削除**: `default-draft`, `default-high`, `default-mini`, `default-peer-review`, `draft`, `peer-review-with-fc`, `review-default`, `review-fix-default`, `takt-default-refresh-all`, `takt-default-refresh-fast`, `takt-default-with-fc`

@@ -13,7 +13,7 @@ description: >
 
 nrslib/takt の新しいリリースタグに合わせて、takt-*スキル群を最新バージョンに追従させる。
 
-> **前提 takt バージョン**: v0.77.0
+> **前提 takt バージョン**: v0.82.0
 
 ## パス表記について
 
@@ -284,6 +284,18 @@ chore: update takt-* skills for takt v{バージョン}
 ## 過去の更新履歴
 
 今後の更新時に参照できるよう、主要な変更をここに記録する。
+
+### v0.77.0 → v0.82.0（2026-12-19）
+
+| スキル | 変更内容 |
+|--------|---------|
+| 全スキル | `前提 takt バージョン: v0.82.0` に更新。`v0.82.0` タグの reference snapshot を同期（405ファイル変更、13974行追加・2129行削除） |
+| j5ik2o-takt-task-builder | TaskRecord 新フィールド7件を `references/task-schema.md` に追加：`report_cleanup_run_slugs`（`run_slug` 後）、`worker_name` / `remote_assignment` / `remote_artifacts` / `assignment_generation` / `waiting_reason`（`execution_id` 後）。`deletion` フィールドの説明に `remote_ack` サブフィールド（v0.82.0〜）を追記 |
+| j5ik2o-takt-workflow-builder | v0.82.0 変更点セクションを追加：`development-core.yaml` / `simple.yaml` / `simple-core.yaml` / `simple-mini.yaml` への `loop_monitors:` 追加（plan→write_tests→plan、replan→implement→replanループ検出）。ビルトインワークフロー一覧の変更なし |
+| j5ik2o-takt-facet-builder | Instruction に `clarify-specification` / `gather-sync-review` を追加（v0.82.0〜）。Partial Instruction に `goal-proposal-gherkin` を追記。Partial Output Contract に `human-notification` を追記。Policy に `merge-sync-review` を追加（v0.82.0〜）。v0.82.0 変更点注記を追加 |
+| j5ik2o-takt-analyzer | バージョン表記の更新のみ |
+| j5ik2o-takt-optimizer | バージョン表記の更新のみ |
+| ローカル修正 | `docs/testing/e2e.md` の `usage_events_phase` / `monitor` / `session_log_exporter` への `observability.` プレフィックス付与を再適用（rsync で上書きされたため） |
 
 ### v0.46.0 → v0.47.0（2026-06-18）
 
