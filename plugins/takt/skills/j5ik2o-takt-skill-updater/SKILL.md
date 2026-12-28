@@ -13,7 +13,7 @@ description: >
 
 nrslib/takt の新しいリリースタグに合わせて、takt-*スキル群を最新バージョンに追従させる。
 
-> **前提 takt バージョン**: v0.77.0
+> **前提 takt バージョン**: v0.83.0
 
 ## パス表記について
 
@@ -284,6 +284,17 @@ chore: update takt-* skills for takt v{バージョン}
 ## 過去の更新履歴
 
 今後の更新時に参照できるよう、主要な変更をここに記録する。
+
+### v0.77.0 → v0.83.0（2026-12-28）
+
+| スキル | 変更内容 |
+|--------|---------|
+| 全スキル | `前提 takt バージョン: v0.83.0` に更新。`v0.83.0` タグの reference snapshot を同期 |
+| j5ik2o-takt-task-builder | TaskRecord の新フィールド追加: `deletion.remote_ack`（リモートワーカーACKフラグ）、`report_cleanup_run_slugs`（レポートクリーンアップ対象スラグ）、`worker_name`（ワーカー名）、`remote_assignment`（リモート割り当て）、`remote_artifacts`（リモート成果物）、`assignment_generation`（割り当て世代）、`waiting_reason`（待機理由）を `references/task-schema.md` に反映（全て v0.78.0〜のオプション・自動設定フィールド） |
+| j5ik2o-takt-workflow-builder | v0.78.0〜v0.83.0 の変更点を「主な変更点」セクションに追記（`quality_gates` 拡張、Remote Worker Pool、Kiro V3 エンジン、`machine_checks`、`merge.ci`、`manager.main_merge`/`final_review.enabled`、外部ファセットプール名前解決、`credentials.yaml`）。設計判断ガイドに `machine_checks` 行を追加 |
+| j5ik2o-takt-facet-builder | 新規ビルトインファセット追加（v0.83.0〜）: Policy に `merge-sync-review`・`ui-design`、Instruction に `clarify-specification`・`gather-sync-review`・`review-merge-quality`、Knowledge に `ui-design`。v0.83.0 変更点ノートを追加 |
+| j5ik2o-takt-analyzer | バージョン表記の更新のみ |
+| j5ik2o-takt-optimizer | バージョン表記の更新のみ |
 
 ### v0.46.0 → v0.47.0（2026-06-18）
 

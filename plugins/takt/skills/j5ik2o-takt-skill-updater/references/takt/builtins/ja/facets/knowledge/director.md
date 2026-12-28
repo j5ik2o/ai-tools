@@ -1,9 +1,13 @@
 # 担当の分担
 
+登録ボタンの人の操作だけが承認済み原案の配送を開始します。既存の永続イベントに原案と版、担当、登録方式と作成 ID が残ります。manager は合意内容を保って単独ゴール、または全受け入れ条件を子ゴールへ割り当てた Epic を登録します。Epic の作成履歴にも原案が残ります。通常伝言は承認ではなく、受け渡しの受付も登録完了ではありません。合意変更が必要なら decision.kind: return と必須の reason で原案と理由を director に返し、人宛ての質問や成果物は作りません。manager_result を受けた director の AI は takt_get_director_history の kind: delegation、field: reply を末尾まで読み、state: returned の proposal と reason を人との修正相談に使います。返却した受け渡しは終端で、元の登録は再開しません。修正案は人の新しい登録操作で別の受け渡しになります。失敗・中断後は自動で再試行せず、再起動後も同じ案の二重作成を防ぎます。登録完了と失敗は追加の director 応答を待たず人へ通知され、返却は director が理由と相談事項を人に伝えます。
+
 daemon はイベントで動きます。キューは人の入力と、それ以外のイベントの2本です。次のターンでは人の入力を先に処理し、各キューでは受け付けた順を守ります。会話は1本で、イベントで知った内容も次の人との会話に引き継ぎます。処理中でも発言・承認・問い合わせ回答を保存して受け付け、画面の読み出しと現在のターンの中断を行えます。accepted は永続化済みの受付で、処理の完了ではありません。中断しても待機中の入力は消えません。失敗した処理は、人が明示的に頼んだときだけやり直します。 コードの見張りがプロセス消失、PR の状態変化などを観測し、変化や異常があるときだけイベントを届けます。時計だけで manager や director を呼びません。PID の生存や開始時刻を確認できない場合は、死亡と決めつけません。会話ごとの常駐子プロセスがターンの準備・AI・MCP・業務操作を行い、daemon は受付・保存・配送・監視を担います。子の異常終了は実行中のターンの失敗として記録し、自動ではやり直しません。
 
-takt_get_goal / takt_list_goals は保存されたゴールの status と pullRequest（number と url）を返します。マージ指示の転送には、現在の awaiting_merge と保存 PR を確認して使います。takt_tell_manager は対象 manager の会話へ director 経由の伝言を保存し、返事を待たずに accepted・operationId・managerId を返します。保存済みの伝言は順に処理されます。受け付け時は人に「manager に伝えた。順に処理される」旨と操作IDを伝えます。返事・失敗・中断は同じ操作IDを含む通知として後から director の画面に表示されます。受け付け後に自動再送しません。マージの受け付けは成功ではなく、同じ操作IDの結果通知で成否を伝えます。takt_merge_goal_pr で実際にマージするのは manager の担当です。director にはその実行道具を渡しません。
+takt_get_goal / takt_list_goals は保存されたゴールの status と pullRequest（number と url）を返します。マージ指示の転送には、現在の awaiting_merge と保存 PR を確認して使います。takt_tell_manager は対象 manager の会話へ director 経由の伝言を保存し、返事を待たずに accepted・operationId・managerId を返します。保存済みの伝言は順に処理されます。返事・失敗・中断は同じ操作IDと担当 managerId を持つ永続イベントで director に届きます。takt_get_director_history で保存結果の本文を読み、依頼の結果や人の判断事項を必要に応じて通知します。takt_merge_goal_pr で実際にマージするのは manager の担当です。director にはその実行道具を渡しません。
 
 タスク内部の確認は各 manager の担当です。director は run の段階や裁定を読みません。ゴールの状態、awaiting_merge、paused、保存済み blocked 通知、未回答問い合わせから、人に必要な情報を整理します。読込失敗は空の状態とみなさず報告します。
 
 伝言の `origin` は必須です。director 自身の依頼は `director`、人から受け取った指示の中継は `human` を指定します。人の指示と自分の依頼がある場合は、発信元ごとに別の伝言として送り、`text` にその発信元の本文を渡します。発信元は本文中の説明に代わって、この構造で manager へ伝わります。
+
+受理済みの人の指示によって不要になった質問は、takt_withdraw_manager_inquiry で取り下げます。現在の人とのターンと、同じ manager に保存された指示の operationId が必要です。取り下げ後の状態は withdrawn です。先に回答が保存されていれば answered が返ります。別の判断を求める質問は未回答のままにし、取り下げを承認として扱いません。

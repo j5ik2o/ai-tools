@@ -155,6 +155,102 @@ facet_pools:
   takt-security-review-facets:
     uses: takt-security-review-facets
 
+loop_monitors:
+  # plan → write_tests → plan は「テストを書けない」再計画の往復で、これまで監視が無かった。
+  - cycle:
+      - plan
+      - write_tests
+    threshold: 3
+    judge:
+      input_reports:
+        - from_step: plan
+          reports: [plan.md]
+          history: {previous: 2}
+        - from_step: write_tests
+          reports: [test-report.md]
+          history: {previous: 2}
+      persona: supervisor
+      instruction: loop-monitor-reviewers-fix
+      rules:
+        - condition: 健全（テスト設計の進捗があり、報告内容も収束している）
+          next: plan
+        - condition: 再計画で新しい情報・検証結果・知見が得られ、テスト作成を再試行できる
+          next: plan
+        - condition: 同じ理由が新しい情報・検証結果・知見なしに繰り返され、テスト作成が進展しない
+          next: ABORT
+        - condition: 要件を満たす実現可能な打開手段がない
+          next: ABORT
+  # implement / peer-review は子 workflow_call。子を離れて replan から戻る外側の往復だけを数え、
+  # 子 engine 内の修正 monitor とは履歴を共有しない。
+  # implement の ABORT でも replan へ戻るため、子の完了済みレポートは前提にしない。
+  - cycle:
+      - replan
+      - implement
+    threshold: 3
+    judge:
+      input_reports:
+        - from_step: replan
+          reports: [plan.md]
+          history: {previous: 2}
+      persona: supervisor
+      instruction: loop-monitor-reviewers-fix
+      rules:
+        - condition: 健全（実装進捗があり、報告内容も収束している）
+          next: replan
+        - condition: 新しい再計画で実装を進められる具体的な差分・検証結果がある
+          next: replan
+        - condition: 同じ不足が新しい差分・検証結果・知見なしに繰り返されている
+          next: ABORT
+        - condition: 要件を満たす実現可能な打開手段がない
+          next: ABORT
+  - cycle:
+      - replan
+      - peer-review
+    threshold: 3
+    judge:
+      input_reports:
+        - from_step: replan
+          reports: [plan.md]
+          history: {previous: 2}
+        - from_step: peer-review
+          reports: [review-resolution.md]
+          history: {previous: 2}
+      persona: supervisor
+      instruction: loop-monitor-reviewers-fix
+      rules:
+        - condition: 健全（レビュー指摘の解決が進み、報告内容も収束している）
+          next: replan
+        - condition: 新しい再計画でレビュー指摘を解消できる具体的な差分・検証結果がある
+          next: replan
+        - condition: 同じ指摘が新しい関連差分・検証結果・知見なしに繰り返されている
+          next: ABORT
+        - condition: 要件を満たす実現可能な打開手段がない
+          next: ABORT
+  - cycle:
+      - replan
+      - implement
+      - peer-review
+    threshold: 3
+    judge:
+      input_reports:
+        - from_step: replan
+          reports: [plan.md]
+          history: {previous: 2}
+        - from_step: peer-review
+          reports: [review-resolution.md]
+          history: {previous: 2}
+      persona: supervisor
+      instruction: loop-monitor-reviewers-fix
+      rules:
+        - condition: 健全（レビュー指摘の解決が進み、報告内容も収束している）
+          next: replan
+        - condition: 新しい再計画でレビュー指摘を解消できる具体的な差分・検証結果がある
+          next: replan
+        - condition: 同じ指摘が新しい関連差分・検証結果・知見なしに繰り返されている
+          next: ABORT
+        - condition: 要件を満たす実現可能な打開手段がない
+          next: ABORT
+
 steps:
   - name: plan
     capabilities:
@@ -170,14 +266,19 @@ steps:
       plan_report_format:
         $param: plan_report_format
     rules:
-      - condition: 要件が明確で実装可能
+      - condition: >-
+          実装する要件が明確で実装可能。
+          タスクに渡された形式モデル（Quint や Alloy）がある場合は、その形式モデルと承認済み要件との間に
+          タスク内の根拠で解消できない確認済みの矛盾がない。
         next: write_tests
-      - condition: ユーザーが質問をしている（実装タスクではない）
-        next: COMPLETE
-      - condition: 要件が不明確、情報不足
+      - condition: >-
+          要件が不明確、または計画に必要な情報が不足している（形式モデルは任意）。
+          タスクに渡された形式モデルと承認済み要件との確認済みの矛盾をタスク内の根拠で解消できない場合も、
+          他に実行できる作業があっても仕様の確認が必要。
         next: ABORT
 
   - name: replan
+    pass_previous_response: true
     description: 実装・検証の不足と制約を整理し、実装の続行・独立レビュー・停止のいずれかを判断する
     input_reports:
       from_step: peer-review
@@ -197,7 +298,8 @@ steps:
     knowledge:
       $param: plan_knowledge
     instruction:
-      $param: replan_instruction
+      - $param: replan_instruction
+      - clarify-specification
     output_contracts:
       report:
         - name: plan.md
@@ -205,12 +307,16 @@ steps:
             $param: plan_report_format
     rules:
       - condition: >-
+          タスクに渡された形式モデル（Quint や Alloy）がある場合は、その形式モデルと承認済み要件との間に
+          タスク内の根拠で解消できない確認済みの矛盾がない。
           ユーザー入力や外部操作を待たずに、今回の要件・採用済み契約の未達を解消するために必要な、
           プロジェクト内で実行可能な未試行のコード変更・テスト変更・原因調査・有効な検証手段を、実行条件とともに具体化した。
           未実行で今実行できる必須検証も含む。同じ制約で失敗した手段は、結果に影響する入力・環境・方式の差分と
           制約の解消・回避根拠がなければ未試行としない。無関係な作業は含めない。
         next: implement
       - condition: >-
+          タスクに渡された形式モデル（Quint や Alloy）がある場合は、その形式モデルと承認済み要件との間に
+          タスク内の根拠で解消できない確認済みの矛盾がない。
           今回の要件・受入条件について、次のすべてを満たす。
           (1) 現行実装と利用可能なプロジェクト内検証の具体的証拠が、プロジェクト内で判定できる範囲を裏付ける。
           (2) 未解消の実装欠陥・未着手の必須作業・実行可能な新しいプロジェクト内作業がない。
@@ -222,10 +328,12 @@ steps:
         next: peer-review
       - condition: >-
           次のいずれかに該当する。
-          (1) 直近の独立レビューの最終判定が、同じ現行実装・証跡・外部制約について既に BLOCKED であり、
+          (1) タスクに渡された形式モデルと承認済み要件との確認済みの矛盾をタスク内の根拠で解消できない。この場合は
+          他に実行できる作業があっても仕様の確認が必要。
+          (2) 直近の独立レビューの最終判定が、同じ現行実装・証跡・外部制約について既に BLOCKED であり、
           その後に結果へ影響する変化も実行可能な新しいプロジェクト内作業もない。
           未確認の必須外部検証と必要な外部操作・回答を保持して待機する。
-          (2) 上記の独立レビューへ渡す条件を満たさず、今回の必須条件についてプロジェクト内の作業では解消できない
+          (3) 上記の独立レビューへ渡す条件を満たさず、今回の必須条件についてプロジェクト内の作業では解消できない
           不可欠な外部操作・回答待ちだけが残るか、確認済みの根拠から要件が両立しない。
           未確認・失敗の報告だけでは該当しない。
         next: ABORT

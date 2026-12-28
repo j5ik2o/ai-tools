@@ -50,7 +50,7 @@
 | `runtime_assignment` | string | - | - | ランタイム割り当て指定 |
 | `execution_id` | string | - | - | 実行ID（自動設定） |
 | `stop_request` | object | - | - | 停止リクエスト情報（自動設定） |
-| `deletion` | object | - | - | 削除ロック情報（自動設定） |
+| `deletion` | object | - | - | 削除ロック情報（自動設定）。サブフィールド: `remote_ack: boolean`（リモートワーカー ACK 済みフラグ、v0.78.0〜） |
 | `auto_requeue_count` | int | - | - | 自動再キュー回数（自動設定） |
 | `caccia_execution_source` | enum | - | - | Caccia実行ソース: `from_pr`（`source: pr_review` 時のみ有効） |
 | `caccia_pushed_head` | object | - | - | Caccia のプッシュ済みHEAD情報（自動設定） |
@@ -67,6 +67,12 @@
 | `merge_push_base_head_sha` | string | - | - | プッシュ前のベースHEAD SHA（`merge_pushed_head_sha` 必須） |
 | `merge_push_source` | enum | - | - | プッシュ元: `caccia` / `manual`（pushed_head + base_head SHA 必須） |
 | `merge_threat_check_max_diff_bytes` | int | - | - | 脅威チェックの最大diff許容バイト数 |
+| `report_cleanup_run_slugs` | array(string) | - | - | クリーンアップ対象のレポートディレクトリ名一覧（自動設定、v0.78.0〜） |
+| `worker_name` | string | - | - | 割り当て先リモートワーカー名（v0.78.0〜 Worker Pool） |
+| `remote_assignment` | object | - | - | リモートワーカー割り当て情報（自動設定、v0.78.0〜） |
+| `remote_artifacts` | object | - | - | リモート実行成果物（自動設定、v0.78.0〜） |
+| `assignment_generation` | int | - | - | 割り当て世代番号（自動設定、v0.78.0〜） |
+| `waiting_reason` | string | - | - | タスク待機理由（自動設定、v0.78.0〜） |
 
 **※ `content`, `content_file`, `task_dir` のいずれか正確に1つが必須。**
 
