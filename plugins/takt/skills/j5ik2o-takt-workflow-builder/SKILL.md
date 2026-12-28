@@ -14,7 +14,7 @@ description: >
 
 TAKTワークフロー（ワークフローYAML）とその関連ファセットファイルを作成する。
 
-> **前提 takt バージョン**: v0.77.0
+> **前提 takt バージョン**: v0.83.0
 
 ## 参照資料
 
@@ -58,6 +58,7 @@ taktのコードベースとドキュメントは `references/takt/` にある�
 | `frontend-maintenance.yaml` | 既存フロントエンド保守スコープ | フロントエンド保守 |
 | `backend-maintenance.yaml` | 既存バックエンド保守スコープ | バックエンド保守 |
 | `maintenance.yaml` | 汎用保守ワークフロー | 保守全般 |
+| `dual-cqrs.yaml` | plan→write_tests→team_leader_implement→ai_review→reviewers(2段階)→fix→supervise | デュアル CQRS/ES |
 | `backend-mini.yaml` / `dual-mini.yaml` / `dual-cqrs-mini.yaml` / `frontend-mini.yaml` | plan→implement→supervise | 最小構成（開発系） |
 | `mini-core.yaml` | 最小コア構成 | 最小構成（コア） |
 | `simple.yaml` | シンプル実装 | 軽量実装 |
@@ -69,8 +70,9 @@ taktのコードベースとドキュメントは `references/takt/` にある�
 | `development-remediation.yaml` / `development-remediation-dynamic.yaml` / `development-remediation-team.yaml` | 修正フロー（通常/動的/チーム） | 修正特化 |
 | `development-review.yaml` | 開発レビューフロー | 開発レビュー |
 | `review.yaml` / `review-fix.yaml` / `review-fix-simple.yaml` | レビュー / レビュー→修正 | コードレビュー |
-| `review-backend.yaml` / `review-dual.yaml` / `review-frontend.yaml` | バックエンド/デュアル/フロントエンドレビュー | コードレビュー（特化） |
-| `review-fix-backend.yaml` / `review-fix-dual.yaml` / `review-fix-frontend.yaml` | レビュー→修正（特化系） | レビュー＋修正 |
+| `review-backend.yaml` / `review-dual.yaml` / `review-frontend.yaml` / `review-backend-cqrs.yaml` / `review-dual-cqrs.yaml` | バックエンド/デュアル/フロントエンド/CQRS系レビュー | コードレビュー（特化） |
+| `review-fix-backend.yaml` / `review-fix-dual.yaml` / `review-fix-frontend.yaml` / `review-fix-backend-cqrs.yaml` / `review-fix-dual-cqrs.yaml` | レビュー→修正（特化系・CQRS含む） | レビュー＋修正 |
+| `peer-review.yaml` | ピアレビュー単体 | ピアレビュー |
 | `review-remediation.yaml` | レビュー→修正（リメディエーション） | 修正ループ |
 | `single-review-suite.yaml` | 単一レビュースイート | レビュースイート |
 | `peer-review-suite-base.yaml` / `peer-review-suite-cqrs.yaml` / `peer-review-suite-frontend.yaml` / `peer-review-suite-frontend-cqrs.yaml` | ピアレビュースイート（基本/CQRS/フロントエンド系） | ピアレビュー |
@@ -97,6 +99,17 @@ taktのコードベースとドキュメントは `references/takt/` にある�
 - **`capabilities` キーワード追加**: ワークフロー YAML で provider option を指定できるのは `capabilities`（プリセット名の参照のみ）だけになった。ビルトインプリセットは `readonly` / `edit` / `enable-skills`
 - **実行設定の削除**: `workflow_config.provider` / `model` / `provider_options`、step の `provider` / `model` / `provider_options`、`workflow_call.overrides` はロード時に拒否される。provider・model・effort 等は `runtime.yaml` に移す
 - **`uses: <name>` ステップフラグメント**: `steps/<name>.yaml` に置いた step 定義を名前で参照して再利用可能（v0.77.0〜）
+
+**v0.78.0〜v0.83.0 の主な変更点**:
+- **v0.78.0 `quality_gates.type: command` の拡張**: `run_at: before_report`（レポート生成前に実行）と `covers: [step1, step2]`（対象ステップ指定）オプションを追加
+- **v0.78.0 Remote Worker Pool**: `takt daemon --resident` でデーモン起動、`takt worker` でワーカー登録。タスクの `worker_name` でワーカーを指定して分散実行可能
+- **v0.79.0 Kiro V3 エンジン（BREAKING）**: Kiro エンジンの内部実装刷新。エージェント呼び出し API が変更された。ワークフロー YAML の記述自体は変更なし
+- **v0.80.0 `machine_checks`**: ステップに `machine_checks:` を指定すると、AI 呼び出し前に決定論的チェックを実行できる。チェック失敗時はステップをスキップしてルール評価に進む
+- **v0.82.0 `merge.ci` 設定**: `auto`（CI 完了を待ってマージ）/ `wait`（CI 完了まで待機）/ `skip`（CI チェックを無視）から選択
+- **v0.82.0 `manager.main_merge`**: `branch`（ブランチへのマージ）/ `local`（ローカルマージ）を指定
+- **v0.83.0 `manager.final_review.enabled: true`**: 最終マージ前に final review ステップを自動挿入する設定を追加
+- **v0.83.0 外部ファセットプール名前解決**: 外部ファセットプールでパス指定なしの bare name による参照が可能になった
+- **v0.83.0 `credentials.yaml`**: `~/.takt/credentials.yaml` にクレデンシャルを一元管理できるようになった
 
 **再利用判断**: ビルトインのファセットで足りる場合はカスタムファセットを作らない。
 
@@ -220,7 +233,8 @@ steps:
 | `required_permission_mode` | edit権限が必要な場合に `edit` を指定 |
 | `capabilities`（step / parallel サブステップ） | ステップ単位のツール許可。`readonly` / `edit` / `enable-skills` またはカスタムプリセット名。step の値はワークフロー既定を置き換える。`system` / `workflow_call` ステップでは指定不可 |
 | provider / model / effort / Kiro agent 等 | ワークフロー YAML には書けない（v0.77.0〜 拒否）。`runtime.yaml` に書く |
-| `quality_gates` | agent step の完了条件。文字列 gate と `type: command` gate を混在可能 |
+| `machine_checks` | ステップの AI 呼び出し前に実行する決定論的チェック（v0.80.0〜）。チェック失敗時はスキップしてルール評価へ |
+| `quality_gates` | agent step の完了条件。文字列 gate と `type: command` gate を混在可能。`run_at: before_report` / `covers: [steps]` を指定可（v0.78.0〜） |
 | `tags` | step / parallel サブステップのタグ配列（例: `[plan]`, `[coding]`, `[review]`）。`provider_routing.tags` でタグ単位のプロバイダー/モデル指定に使用 |
 | `capabilities`（トップレベル） | 全ステップの既定ケーパビリティ（v0.77.0〜）。ワークフロー YAML で唯一の provider option 指定方法 |
 
